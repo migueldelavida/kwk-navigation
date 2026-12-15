@@ -66,6 +66,11 @@ export function initDatabase(): void {
       notes TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS weather_cache (
+      station_id TEXT PRIMARY KEY NOT NULL,
+      payload_json TEXT NOT NULL,
+      fetched_at INTEGER NOT NULL
+    );
   `);
 }
 
@@ -181,4 +186,22 @@ export function saveMarker(marker: KayakMarker): void {
 
 export function deleteMarker(id: string): void {
   getDb().runSync('DELETE FROM markers WHERE id = ?', [id]);
+}
+
+export function saveWeatherCache(stationId: string, payloadJson: string, fetchedAt: number): void {
+  getDb().runSync(
+    'INSERT OR REPLACE INTO weather_cache (station_id, payload_json, fetched_at) VALUES (?, ?, ?)',
+    [stationId, payloadJson, fetchedAt]
+  );
+}
+
+export function loadWeatherCache(
+  stationId: string
+): { payloadJson: string; fetchedAt: number } | null {
+  const row = getDb().getFirstSync<{ payload_json: string; fetched_at: number }>(
+    'SELECT payload_json, fetched_at FROM weather_cache WHERE station_id = ?',
+    [stationId]
+  );
+  if (!row) return null;
+  return { payloadJson: row.payload_json, fetchedAt: row.fetched_at };
 }

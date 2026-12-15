@@ -14,6 +14,9 @@ export interface InstalledPmtiles {
   bathyFileName?: string;
   bathyPmtilesUrl?: string;
   bathySizeBytes?: number;
+  satFileName?: string;
+  satPmtilesUrl?: string;
+  satSizeBytes?: number;
 }
 
 function getPmtilesDirectory(): Directory {
@@ -43,9 +46,17 @@ export function getCompanionBathyName(baseFileName: string): string {
   return baseFileName.replace(/\.pmtiles$/i, '-bathy.pmtiles');
 }
 
+export function getCompanionSatName(baseFileName: string): string {
+  return baseFileName.replace(/\.pmtiles$/i, '-sat.pmtiles');
+}
+
 function isCompanionOverlayFile(fileName: string): boolean {
   const lower = fileName.toLowerCase();
-  return lower.endsWith('-nautical.pmtiles') || lower.endsWith('-bathy.pmtiles');
+  return (
+    lower.endsWith('-nautical.pmtiles') ||
+    lower.endsWith('-bathy.pmtiles') ||
+    lower.endsWith('-sat.pmtiles')
+  );
 }
 
 export function listInstalledPmtiles(): InstalledPmtiles[] {
@@ -68,6 +79,7 @@ export function listInstalledPmtiles(): InstalledPmtiles[] {
 
     const nauticalFile = allFiles.get(getCompanionNauticalName(name));
     const bathyFile = allFiles.get(getCompanionBathyName(name));
+    const satFile = allFiles.get(getCompanionSatName(name));
 
     results.push({
       fileName: name,
@@ -86,6 +98,13 @@ export function listInstalledPmtiles(): InstalledPmtiles[] {
             bathyFileName: bathyFile.name,
             bathyPmtilesUrl: toMapLibrePmtilesUrl(bathyFile.uri),
             bathySizeBytes: bathyFile.size ?? 0,
+          }
+        : {}),
+      ...(satFile
+        ? {
+            satFileName: satFile.name,
+            satPmtilesUrl: toMapLibrePmtilesUrl(satFile.uri),
+            satSizeBytes: satFile.size ?? 0,
           }
         : {}),
     });
@@ -183,7 +202,7 @@ export async function importLocalPmtilesFromPhone(): Promise<InstalledPmtiles | 
   source.copy(destination);
 
   if (isCompanionOverlayFile(safeName)) {
-    const baseName = safeName.replace(/-(?:nautical|bathy)\.pmtiles$/i, '.pmtiles');
+    const baseName = safeName.replace(/-(?:nautical|bathy|sat)\.pmtiles$/i, '.pmtiles');
     const matchedBase = listInstalledPmtiles().find((m) => m.fileName === baseName);
     if (matchedBase) {
       return matchedBase;
@@ -209,6 +228,7 @@ export function deleteInstalledPmtiles(fileName: string): void {
     fileName,
     getCompanionNauticalName(fileName),
     getCompanionBathyName(fileName),
+    getCompanionSatName(fileName),
   ];
   for (const name of candidates) {
     const file = new File(dir, name);

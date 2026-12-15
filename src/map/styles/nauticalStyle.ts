@@ -58,16 +58,19 @@ export interface NauticalStyleOptions {
   showNauticalLayer?: boolean;
   bathyPmtilesUrl?: string | null;
   showBathyLayer?: boolean;
+  satPmtilesUrl?: string | null;
+  showSatelliteLayer?: boolean;
   theme?: MapThemeMode;
 }
 
+const ESRI_SATELLITE_TILES =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+
 /**
  * Generates an offline-first MapLibre StyleSpecification combining:
- * 1. Base map (.pmtiles from Planetiler/OpenMapTiles)
+ * 1. Base map (.pmtiles from Planetiler/OpenMapTiles) OR Satellite imagery (offline *-sat.pmtiles or online ESRI)
  * 2. Optional Layer 2 Bathymetry overlay (*-bathy.pmtiles from NOAA ETOPO 2022 15s)
- *    with depth shading bands & labeled isobaths (10m–2000m)
  * 3. Optional Layer 1 Nautical & Coastal overlay (*-nautical.pmtiles from OSM + OpenSeaMap)
- *    with lighthouses, buoys, rocks/reefs, beaches, cliffs, piers, slipways, capes, bays & caletas.
  */
 export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecification {
   const {
@@ -76,11 +79,13 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
     showNauticalLayer = true,
     bathyPmtilesUrl = null,
     showBathyLayer = true,
+    satPmtilesUrl = null,
+    showSatelliteLayer = false,
     theme = 'day',
   } = options;
   const c = PALETTES[theme];
 
-  if (!pmtilesUrl) {
+  if (!pmtilesUrl && !showSatelliteLayer) {
     return {
       version: 8,
       name: `kwk-empty-${theme}`,
@@ -97,12 +102,28 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
     };
   }
 
-  const sources: StyleSpecification['sources'] = {
-    openmaptiles: {
+  const sources: StyleSpecification['sources'] = {};
+  if (pmtilesUrl) {
+    sources.openmaptiles = {
       type: 'vector',
       url: pmtilesUrl,
-    },
-  };
+    };
+  }
+
+  if (showSatelliteLayer) {
+    sources.satellite = satPmtilesUrl
+      ? {
+          type: 'raster',
+          url: satPmtilesUrl,
+          tileSize: 256,
+        }
+      : {
+          type: 'raster',
+          tiles: [ESRI_SATELLITE_TILES],
+          tileSize: 256,
+          maxzoom: 17,
+        };
+  }
 
   const hasBathy = Boolean(bathyPmtilesUrl && showBathyLayer);
   if (hasBathy && bathyPmtilesUrl) {
@@ -125,29 +146,44 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
       id: 'land-background',
       type: 'background',
       paint: {
-        'background-color': c.land,
-      },
-    },
-    {
-      id: 'landcover',
-      type: 'fill',
-      source: 'openmaptiles',
-      'source-layer': 'landcover',
-      paint: {
-        'fill-color': c.park,
-        'fill-opacity': 0.55,
-      },
-    },
-    {
-      id: 'water',
-      type: 'fill',
-      source: 'openmaptiles',
-      'source-layer': 'water',
-      paint: {
-        'fill-color': c.ocean,
+        'background-color': showSatelliteLayer ? '#0B2545' : c.land,
       },
     },
   ];
+
+  if (showSatelliteLayer) {
+    layers.push({
+      id: 'satellite-imagery',
+      type: 'raster',
+      source: 'satellite',
+      paint: {
+        'raster-opacity': theme === 'night' ? 0.45 : 1.0,
+        'raster-saturation': theme === 'night' ? -0.8 : 0,
+      },
+    });
+  } else if (pmtilesUrl) {
+    layers.push(
+      {
+        id: 'landcover',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'landcover',
+        paint: {
+          'fill-color': c.park,
+          'fill-opacity': 0.55,
+        },
+      },
+      {
+        id: 'water',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'water',
+        paint: {
+          'fill-color': c.ocean,
+        },
+      }
+    );
+  }
 
   // --- LAYER 2 BATHYMETRY: DEPTH BANDS + ISOBATHS (NOAA ETOPO 2022) ---
   if (hasBathy) {
@@ -194,7 +230,7 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
                   1000,
                   '#050408',
                 ],
-          'fill-opacity': theme === 'day' ? 0.55 : 0.75,
+          'fill-opacity': showSatelliteLayer ? 0.22 : theme === 'day' ? 0.55 : 0.75,
         },
       },
       {
@@ -213,63 +249,65 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
   }
 
   // Coastline, waterways, roads, boundaries on top of bathymetry
-  layers.push(
-    {
-      id: 'water-outline',
-      type: 'line',
-      source: 'openmaptiles',
-      'source-layer': 'water',
-      paint: {
-        'line-color': c.coastline,
-        'line-width': 1.5,
+  if (pmtilesUrl) {
+    layers.push(
+      {
+        id: 'water-outline',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'water',
+        paint: {
+          'line-color': c.coastline,
+          'line-width': 1.5,
+        },
       },
-    },
-    {
-      id: 'waterway',
-      type: 'line',
-      source: 'openmaptiles',
-      'source-layer': 'waterway',
-      paint: {
-        'line-color': c.waterway,
-        'line-width': 1.2,
+      {
+        id: 'waterway',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'waterway',
+        paint: {
+          'line-color': c.waterway,
+          'line-width': 1.2,
+        },
       },
-    },
-    {
-      id: 'transportation',
-      type: 'line',
-      source: 'openmaptiles',
-      'source-layer': 'transportation',
-      minzoom: 10,
-      paint: {
-        'line-color': c.road,
-        'line-width': 1.1,
+      {
+        id: 'transportation',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 10,
+        paint: {
+          'line-color': c.road,
+          'line-width': 1.1,
+        },
       },
-    },
-    {
-      id: 'boundary',
-      type: 'line',
-      source: 'openmaptiles',
-      'source-layer': 'boundary',
-      paint: {
-        'line-color': c.boundary,
-        'line-width': 1,
-        'line-dasharray': [3, 2],
+      {
+        id: 'boundary',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'boundary',
+        paint: {
+          'line-color': c.boundary,
+          'line-width': 1,
+          'line-dasharray': [3, 2],
+        },
       },
-    },
-    {
-      id: 'seamark-points',
-      type: 'circle',
-      source: 'openmaptiles',
-      'source-layer': 'poi',
-      filter: ['in', 'class', 'harbor', 'marina', 'lighthouse', 'ferry_terminal'],
-      paint: {
-        'circle-radius': 4,
-        'circle-color': c.seamark,
-        'circle-stroke-color': '#FFFFFF',
-        'circle-stroke-width': 1.2,
-      },
-    }
-  );
+      {
+        id: 'seamark-points',
+        type: 'circle',
+        source: 'openmaptiles',
+        'source-layer': 'poi',
+        filter: ['in', 'class', 'harbor', 'marina', 'lighthouse', 'ferry_terminal'],
+        paint: {
+          'circle-radius': 4,
+          'circle-color': c.seamark,
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': 1.2,
+        },
+      }
+    );
+  }
 
   // --- LAYER 1 NAUTICAL & COASTAL OVERLAY (OSM + OpenSeaMap) ---
   if (hasNautical) {
@@ -393,102 +431,104 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
   }
 
   // --- BASE COASTAL & PLACE LABELS ---
-  layers.push(
-    {
-      id: 'water-name-labels',
-      type: 'symbol',
-      source: 'openmaptiles',
-      'source-layer': 'water_name',
-      layout: {
-        'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
-        'text-font': ['Noto Sans Medium'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11, 12, 14],
-        'text-max-width': 8,
+  if (pmtilesUrl) {
+    layers.push(
+      {
+        id: 'water-name-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'water_name',
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Medium'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11, 12, 14],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': c.textWater,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.6,
+        },
       },
-      paint: {
-        'text-color': c.textWater,
-        'text-halo-color': c.textHalo,
-        'text-halo-width': 1.6,
+      {
+        id: 'place-islands-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'place',
+        filter: ['in', 'class', 'island', 'islet'],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Medium'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 13, 14],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': c.textMain,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.8,
+        },
       },
-    },
-    {
-      id: 'place-islands-labels',
-      type: 'symbol',
-      source: 'openmaptiles',
-      'source-layer': 'place',
-      filter: ['in', 'class', 'island', 'islet'],
-      layout: {
-        'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
-        'text-font': ['Noto Sans Medium'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 13, 14],
-        'text-max-width': 8,
+      {
+        id: 'place-settlements-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'place',
+        filter: [
+          'in',
+          'class',
+          'city',
+          'town',
+          'village',
+          'hamlet',
+          'suburb',
+          'neighbourhood',
+          'isolated_dwelling',
+        ],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Medium'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11, 10, 13, 14, 15],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': c.textMain,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.8,
+        },
       },
-      paint: {
-        'text-color': c.textMain,
-        'text-halo-color': c.textHalo,
-        'text-halo-width': 1.8,
-      },
-    },
-    {
-      id: 'place-settlements-labels',
-      type: 'symbol',
-      source: 'openmaptiles',
-      'source-layer': 'place',
-      filter: [
-        'in',
-        'class',
-        'city',
-        'town',
-        'village',
-        'hamlet',
-        'suburb',
-        'neighbourhood',
-        'isolated_dwelling',
-      ],
-      layout: {
-        'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
-        'text-font': ['Noto Sans Medium'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11, 10, 13, 14, 15],
-        'text-max-width': 8,
-      },
-      paint: {
-        'text-color': c.textMain,
-        'text-halo-color': c.textHalo,
-        'text-halo-width': 1.8,
-      },
-    },
-    {
-      id: 'coastal-poi-labels',
-      type: 'symbol',
-      source: 'openmaptiles',
-      'source-layer': 'poi',
-      minzoom: 11,
-      filter: [
-        'in',
-        'class',
-        'harbor',
-        'marina',
-        'lighthouse',
-        'ferry_terminal',
-        'beach',
-        'campsite',
-        'park',
-      ],
-      layout: {
-        'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
-        'text-font': ['Noto Sans Regular'],
-        'text-size': 11,
-        'text-offset': [0, 1.1],
-        'text-anchor': 'top',
-        'text-max-width': 9,
-      },
-      paint: {
-        'text-color': c.textPoi,
-        'text-halo-color': c.textHalo,
-        'text-halo-width': 1.5,
-      },
-    }
-  );
+      {
+        id: 'coastal-poi-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'poi',
+        minzoom: 11,
+        filter: [
+          'in',
+          'class',
+          'harbor',
+          'marina',
+          'lighthouse',
+          'ferry_terminal',
+          'beach',
+          'campsite',
+          'park',
+        ],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': 11,
+          'text-offset': [0, 1.1],
+          'text-anchor': 'top',
+          'text-max-width': 9,
+        },
+        paint: {
+          'text-color': c.textPoi,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.5,
+        },
+      }
+    );
+  }
 
   // --- LAYER 1 DETAILED COASTAL & NAUTICAL LABELS ---
   if (hasNautical) {

@@ -61,6 +61,8 @@ export default function NavigationMapScreen() {
   const [theme, setTheme] = useState<MapThemeMode>('day');
   const [showNauticalLayer, setShowNauticalLayer] = useState(true);
   const [showBathyLayer, setShowBathyLayer] = useState(true);
+  const [showSatelliteLayer, setShowSatelliteLayer] = useState(false);
+  const [waterLocked, setWaterLocked] = useState(false);
   const [gnss, setGnss] = useState<GnssFix | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'requesting' | 'active' | 'denied'>('requesting');
 
@@ -88,14 +90,18 @@ export default function NavigationMapScreen() {
         showNauticalLayer,
         bathyPmtilesUrl: activeFile?.bathyPmtilesUrl ?? null,
         showBathyLayer,
+        satPmtilesUrl: activeFile?.satPmtilesUrl ?? null,
+        showSatelliteLayer,
         theme,
       }),
     [
       activeFile?.pmtilesUrl,
       activeFile?.nauticalPmtilesUrl,
       activeFile?.bathyPmtilesUrl,
+      activeFile?.satPmtilesUrl,
       showNauticalLayer,
       showBathyLayer,
+      showSatelliteLayer,
       theme,
     ]
   );
@@ -560,6 +566,17 @@ export default function NavigationMapScreen() {
             {isNight ? 'DÍA' : 'NOCHE'}
           </Text>
         </Pressable>
+
+        <Pressable
+          style={[styles.themeButton, isNight && styles.nightSurface]}
+          onPress={() => setWaterLocked(true)}
+        >
+          <Text style={[styles.themeButtonText, isNight && styles.nightText]}>🔒</Text>
+        </Pressable>
+
+        <Pressable style={styles.sosButton} onPress={() => router.push('/sos')}>
+          <Text style={styles.sosButtonText}>SOS</Text>
+        </Pressable>
       </View>
 
       {/* Action & Quick Jump Row */}
@@ -654,6 +671,24 @@ export default function NavigationMapScreen() {
               </Text>
             </Pressable>
           )}
+          <Pressable
+            style={[
+              styles.chip,
+              showSatelliteLayer && styles.satChipActive,
+              isNight && styles.nightSurface,
+            ]}
+            onPress={() => setShowSatelliteLayer((v) => !v)}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                showSatelliteLayer && styles.nauticalChipTextActive,
+                isNight && styles.nightText,
+              ]}
+            >
+              {showSatelliteLayer ? 'Sat: ON' : 'Sat: OFF'}
+            </Text>
+          </Pressable>
         </View>
       )}
 
@@ -810,6 +845,21 @@ export default function NavigationMapScreen() {
           </Text>
         </View>
       </View>
+
+      {/* Water Lock transparent shield (blocks accidental droplet touches on deck) */}
+      {waterLocked && (
+        <View style={styles.waterLockOverlay}>
+          <Pressable
+            style={styles.waterLockPill}
+            delayLongPress={1200}
+            onLongPress={() => setWaterLocked(false)}
+          >
+            <Text style={styles.waterLockText}>
+              🔒 BLOQUEO AGUA · Mantén pulsado para desbloquear
+            </Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -858,6 +908,20 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
+  },
+  sosButton: {
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    justifyContent: 'center',
+  },
+  sosButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
   },
   toolsRow: {
     position: 'absolute',
@@ -922,8 +986,36 @@ const styles = StyleSheet.create({
     backgroundColor: '#1D4ED8',
     borderColor: '#93C5FD',
   },
+  satChipActive: {
+    backgroundColor: '#15803D',
+    borderColor: '#86EFAC',
+  },
   nauticalChipTextActive: {
     color: '#FFFFFF',
+  },
+  waterLockOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.14)',
+    alignItems: 'center',
+    paddingTop: 18,
+    zIndex: 50,
+  },
+  waterLockPill: {
+    backgroundColor: '#FACC15',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#0F172A',
+  },
+  waterLockText: {
+    color: '#0F172A',
+    fontSize: 12,
+    fontWeight: '900',
   },
   editorCard: {
     position: 'absolute',

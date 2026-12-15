@@ -26,7 +26,7 @@ function AppTabs() {
         tabBarActiveTintColor: '#4CC9F0',
         tabBarInactiveTintColor: '#94A3B8',
         tabBarLabelStyle: {
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: '700',
         },
       }}
@@ -34,22 +34,45 @@ function AppTabs() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Navegación',
+          title: 'Mapa',
           headerTitle: 'KWK Navigation · Offline',
         }}
       />
       <Tabs.Screen
         name="routes"
         options={{
-          title: 'Rutas y GPX',
-          headerTitle: 'Rutas, Tracks y Puntos',
+          title: 'Rutas',
+          headerTitle: 'Rutas, Tracks y GPX',
+        }}
+      />
+      <Tabs.Screen
+        name="conditions"
+        options={{
+          title: 'Mareas',
+          headerTitle: 'Mareas Offline y Marejada',
         }}
       />
       <Tabs.Screen
         name="maps"
         options={{
           title: 'Mapas',
-          headerTitle: 'Cartas PMTiles · Chile e Islas',
+          headerTitle: 'Cartas PMTiles · Chile',
+        }}
+      />
+      <Tabs.Screen
+        name="manual"
+        options={{
+          title: 'Manual',
+          headerTitle: 'Manual de Uso · KWK',
+        }}
+      />
+      <Tabs.Screen
+        name="sos"
+        options={{
+          href: null,
+          title: 'SOS / VHF',
+          headerTitle: 'SOS · Emergencia VHF',
+          headerStyle: { backgroundColor: '#7F1D1D' },
         }}
       />
     </Tabs>
