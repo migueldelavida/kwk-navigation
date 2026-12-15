@@ -4,7 +4,7 @@
     "slug": "kwk-navigation",
     "owner": "migueldelavida",
     "scheme": "kwk-navigation",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -39,7 +39,9 @@
         {
           "locationWhenInUsePermission": "KWK Navigation necesita acceso al GPS para mostrar tu posición, velocidad (SOG) y rumbo (COG) en el mar sin conexión a internet."
         }
-      ]
+      ],
+      "expo-sqlite",
+      "expo-sharing"
     ],
     "extra": {
       "router": {
