@@ -1,5 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
+import { ensureOfflineGlyphs } from './glyphsManager';
 import { buildGitHubReleaseUrl, DEFAULT_GITHUB_RELEASES, type MapRegion } from './regions';
 
 export interface InstalledPmtiles {
@@ -51,6 +52,9 @@ export async function downloadRegionPmtiles(
   region: MapRegion,
   releaseConfig = DEFAULT_GITHUB_RELEASES
 ): Promise<InstalledPmtiles> {
+  // Pre-cache offline PBF fonts (~300 KB) while online so coastal names work in Airplane Mode
+  await ensureOfflineGlyphs();
+
   const dir = getPmtilesDirectory();
   const destination = new File(dir, region.fileName);
   const url = buildGitHubReleaseUrl(region.fileName, releaseConfig);

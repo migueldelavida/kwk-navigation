@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { initDatabase } from '../db/storage';
+import { ensureOfflineGlyphs } from '../map/glyphsManager';
 import { initActiveMapFromDisk } from '../state/mapSelection';
 import { reloadNavigationData } from '../state/navigationStore';
 
@@ -60,6 +61,7 @@ export default function RootLayout() {
     initDatabase();
     initActiveMapFromDisk();
     reloadNavigationData();
+    void ensureOfflineGlyphs();
   }, []);
 
   return (

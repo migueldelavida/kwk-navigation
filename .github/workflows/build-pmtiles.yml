@@ -10,13 +10,18 @@ on:
       region:
         description: 'Región a generar'
         required: true
-        default: 'all-pilots'
+        default: 'cl-norte-chico'
         type: choice
         options:
+          - cl-norte-chico
           - all-pilots
           - cl-rapa-nui
           - cl-juan-fernandez
           - cl-centro
+          - cl-norte-grande
+          - cl-sur
+          - cl-patagonia-norte
+          - cl-magallanes
 
 permissions:
   contents: write
@@ -58,6 +63,21 @@ jobs:
           fi
           if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-centro" ]; then
             run_planetiler "cl-centro" "-72.9,-36.0,-71.0,-32.0"
+          fi
+          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-norte-chico" ]; then
+            run_planetiler "cl-norte-chico" "-72.0,-32.2,-70.4,-25.8"
+          fi
+          if [ "$REGION" = "cl-norte-grande" ]; then
+            run_planetiler "cl-norte-grande" "-71.2,-26.0,-69.5,-18.3"
+          fi
+          if [ "$REGION" = "cl-sur" ]; then
+            run_planetiler "cl-sur" "-74.0,-40.3,-72.2,-35.9"
+          fi
+          if [ "$REGION" = "cl-patagonia-norte" ]; then
+            run_planetiler "cl-patagonia-norte" "-75.8,-48.5,-72.0,-40.2"
+          fi
+          if [ "$REGION" = "cl-magallanes" ]; then
+            run_planetiler "cl-magallanes" "-75.8,-56.0,-66.4,-48.4"
           fi
 
           ls -lh tools/tiles-pipeline/out/

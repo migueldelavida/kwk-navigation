@@ -75,13 +75,14 @@ export const CHILE_REGIONS: MapRegion[] = [
   },
   {
     id: 'cl-norte-chico',
-    name: 'Norte Chico (Atacama – Coquimbo)',
-    subtitle: 'Caldera, Bahía Inglesa, Punta de Choros, Coquimbo',
+    name: 'Norte Chico / IV Región (Atacama – Coquimbo)',
+    subtitle: 'Caldera, Punta de Choros, Isla Damas, Coquimbo, Tongoy, Los Vilos · Piloto',
     fileName: 'cl-norte-chico.pmtiles',
     bbox: [-72.0, -32.2, -70.4, -25.8],
     center: [-71.34, -29.95],
-    defaultZoom: 8,
+    defaultZoom: 9,
     estimatedSizeMb: 40,
+    isPilot: true,
   },
   {
     id: 'cl-sur',

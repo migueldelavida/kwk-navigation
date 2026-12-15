@@ -1,4 +1,5 @@
 import type { StyleSpecification } from '@maplibre/maplibre-react-native';
+import { getGlyphsUrlTemplate } from '../glyphsManager';
 
 export type MapThemeMode = 'day' | 'night';
 
@@ -12,6 +13,10 @@ const PALETTES = {
     coastline: '#2B5B84',
     boundary: '#6E7F91',
     seamark: '#D9381E',
+    textMain: '#0F172A',
+    textWater: '#1D4E89',
+    textPoi: '#7C2D12',
+    textHalo: '#FFFFFF',
   },
   night: {
     ocean: '#070B10',
@@ -22,15 +27,17 @@ const PALETTES = {
     coastline: '#B32424',
     boundary: '#7A1C1C',
     seamark: '#FF3B30',
+    textMain: '#FF5C52',
+    textWater: '#CC3B33',
+    textPoi: '#FF7A70',
+    textHalo: '#070B10',
   },
 };
 
 /**
- * Generates an offline-first MapLibre StyleSpecification.
- * - If `pmtilesUrl` is provided (`pmtiles://file:///...`), renders vector layers
- *   compatible with OpenMapTiles / Planetiler exports (OSM + OpenSeaMap).
- * - If no `.pmtiles` is loaded yet, renders a clean ocean canvas so the app works
- *   offline without network errors while guiding the user to load a map pack.
+ * Generates an offline-first MapLibre StyleSpecification with coastal place labels.
+ * - Uses local cached PBF glyphs (`file://.../fonts/{fontstack}/{range}.pbf`) when available
+ *   so place names, bays, islands, beaches, and ports render 100% offline.
  */
 export function buildNauticalStyle(
   pmtilesUrl: string | null,
@@ -58,6 +65,7 @@ export function buildNauticalStyle(
   return {
     version: 8,
     name: `kwk-nautical-${theme}`,
+    glyphs: getGlyphsUrlTemplate(),
     sources: {
       openmaptiles: {
         type: 'vector',
@@ -140,10 +148,133 @@ export function buildNauticalStyle(
         'source-layer': 'poi',
         filter: ['in', 'class', 'harbor', 'marina', 'lighthouse', 'ferry_terminal'],
         paint: {
-          'circle-radius': 5,
+          'circle-radius': 4.5,
           'circle-color': c.seamark,
           'circle-stroke-color': '#FFFFFF',
-          'circle-stroke-width': 1.5,
+          'circle-stroke-width': 1.4,
+        },
+      },
+      // --- COASTAL & NAUTICAL PLACE LABELS ---
+      {
+        id: 'water-name-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'water_name',
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Medium'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11, 12, 14],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': c.textWater,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.6,
+        },
+      },
+      {
+        id: 'place-islands-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'place',
+        filter: ['in', 'class', 'island', 'islet'],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Medium'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 13, 14],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': c.textMain,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.8,
+        },
+      },
+      {
+        id: 'place-settlements-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'place',
+        filter: [
+          'in',
+          'class',
+          'city',
+          'town',
+          'village',
+          'hamlet',
+          'suburb',
+          'neighbourhood',
+          'isolated_dwelling',
+        ],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Medium'],
+          'text-size': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            6,
+            11,
+            10,
+            13,
+            14,
+            15,
+          ],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': c.textMain,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.8,
+        },
+      },
+      {
+        id: 'coastal-poi-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'poi',
+        minzoom: 11,
+        filter: [
+          'in',
+          'class',
+          'harbor',
+          'marina',
+          'lighthouse',
+          'ferry_terminal',
+          'beach',
+          'campsite',
+          'park',
+        ],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': 11,
+          'text-offset': [0, 1.1],
+          'text-anchor': 'top',
+          'text-max-width': 9,
+        },
+        paint: {
+          'text-color': c.textPoi,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.5,
+        },
+      },
+      {
+        id: 'mountain-peak-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'mountain_peak',
+        minzoom: 11,
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': 10.5,
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': c.textMain,
+          'text-halo-color': c.textHalo,
+          'text-halo-width': 1.4,
         },
       },
     ],

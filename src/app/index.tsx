@@ -595,7 +595,9 @@ export default function NavigationMapScreen() {
                   ? 'Rapa Nui'
                   : region.id === 'cl-juan-fernandez'
                     ? 'J. Fernández'
-                    : 'Valparaíso'}
+                    : region.id === 'cl-norte-chico'
+                      ? 'IV Región'
+                      : 'Valparaíso'}
               </Text>
             </Pressable>
           ))}
