@@ -59,6 +59,7 @@ export default function NavigationMapScreen() {
   const cameraRef = useRef<CameraRef>(null);
 
   const [theme, setTheme] = useState<MapThemeMode>('day');
+  const [showNauticalLayer, setShowNauticalLayer] = useState(true);
   const [gnss, setGnss] = useState<GnssFix | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'requesting' | 'active' | 'denied'>('requesting');
 
@@ -79,8 +80,14 @@ export default function NavigationMapScreen() {
   }, [isRecording]);
 
   const mapStyle = useMemo(
-    () => buildNauticalStyle(activeFile?.pmtilesUrl ?? null, theme),
-    [activeFile?.pmtilesUrl, theme]
+    () =>
+      buildNauticalStyle({
+        pmtilesUrl: activeFile?.pmtilesUrl ?? null,
+        nauticalPmtilesUrl: activeFile?.nauticalPmtilesUrl ?? null,
+        showNauticalLayer,
+        theme,
+      }),
+    [activeFile?.pmtilesUrl, activeFile?.nauticalPmtilesUrl, showNauticalLayer, theme]
   );
 
   // Move camera when user selects a region, route, marker, or pilot jump chip
@@ -529,7 +536,9 @@ export default function NavigationMapScreen() {
           onPress={() => router.push('/maps')}
         >
           <Text style={[styles.mapBadgeText, isNight && styles.nightText]} numberOfLines={1}>
-            {activeFile ? `Carta: ${activeFile.fileName}` : 'Sin carta .pmtiles (Toca aquí)'}
+            {activeFile
+              ? `Carta: ${activeFile.fileName}${activeFile.nauticalPmtilesUrl ? ' + Náutica' : ''}`
+              : 'Sin carta .pmtiles (Toca aquí)'}
           </Text>
         </Pressable>
 
@@ -581,7 +590,7 @@ export default function NavigationMapScreen() {
         </Pressable>
       </View>
 
-      {/* Pilot quick-jump chips (only in browse mode) */}
+      {/* Pilot quick-jump chips + Nautical Layer 1 toggle */}
       {mode === 'browse' && (
         <View style={styles.quickJumpRow}>
           {pilotRegions.map((region) => (
@@ -591,16 +600,30 @@ export default function NavigationMapScreen() {
               onPress={() => focusMapLocation(region.center, region.defaultZoom)}
             >
               <Text style={[styles.chipText, isNight && styles.nightText]}>
-                {region.id === 'cl-rapa-nui'
-                  ? 'Rapa Nui'
-                  : region.id === 'cl-juan-fernandez'
-                    ? 'J. Fernández'
-                    : region.id === 'cl-norte-chico'
-                      ? 'IV Región'
-                      : 'Valparaíso'}
+                {region.id === 'cl-norte-chico' ? 'IV Región' : 'Zona Central'}
               </Text>
             </Pressable>
           ))}
+          {activeFile?.nauticalPmtilesUrl && (
+            <Pressable
+              style={[
+                styles.chip,
+                showNauticalLayer && styles.nauticalChipActive,
+                isNight && styles.nightSurface,
+              ]}
+              onPress={() => setShowNauticalLayer((v) => !v)}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  showNauticalLayer && styles.nauticalChipTextActive,
+                  isNight && styles.nightText,
+                ]}
+              >
+                {showNauticalLayer ? 'Náutica: ON' : 'Náutica: OFF'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -860,6 +883,13 @@ const styles = StyleSheet.create({
     color: '#0B2545',
     fontSize: 11,
     fontWeight: '700',
+  },
+  nauticalChipActive: {
+    backgroundColor: '#7E22CE',
+    borderColor: '#D8B4FE',
+  },
+  nauticalChipTextActive: {
+    color: '#FFFFFF',
   },
   editorCard: {
     position: 'absolute',

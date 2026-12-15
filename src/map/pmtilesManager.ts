@@ -8,6 +8,9 @@ export interface InstalledPmtiles {
   fileUri: string;
   pmtilesUrl: string;
   sizeBytes: number;
+  nauticalFileName?: string;
+  nauticalPmtilesUrl?: string;
+  nauticalSizeBytes?: number;
 }
 
 function getPmtilesDirectory(): Directory {
@@ -29,20 +32,45 @@ export function toMapLibrePmtilesUrl(fileUri: string): string {
   return `pmtiles://file://${fileUri}`;
 }
 
+export function getCompanionNauticalName(baseFileName: string): string {
+  return baseFileName.replace(/\.pmtiles$/i, '-nautical.pmtiles');
+}
+
 export function listInstalledPmtiles(): InstalledPmtiles[] {
   const dir = getPmtilesDirectory();
   const entries = dir.list();
-  const results: InstalledPmtiles[] = [];
+  const allFiles = new Map<string, File>();
 
   for (const entry of entries) {
     if (entry instanceof File && entry.name.toLowerCase().endsWith('.pmtiles')) {
-      results.push({
-        fileName: entry.name,
-        fileUri: entry.uri,
-        pmtilesUrl: toMapLibrePmtilesUrl(entry.uri),
-        sizeBytes: entry.size ?? 0,
-      });
+      allFiles.set(entry.name, entry);
     }
+  }
+
+  const results: InstalledPmtiles[] = [];
+
+  for (const [name, file] of allFiles.entries()) {
+    // Companion nautical overlays are attached to their base map instead of listed separately
+    if (name.toLowerCase().endsWith('-nautical.pmtiles')) {
+      continue;
+    }
+
+    const nauticalName = getCompanionNauticalName(name);
+    const nauticalFile = allFiles.get(nauticalName);
+
+    results.push({
+      fileName: name,
+      fileUri: file.uri,
+      pmtilesUrl: toMapLibrePmtilesUrl(file.uri),
+      sizeBytes: file.size ?? 0,
+      ...(nauticalFile
+        ? {
+            nauticalFileName: nauticalFile.name,
+            nauticalPmtilesUrl: toMapLibrePmtilesUrl(nauticalFile.uri),
+            nauticalSizeBytes: nauticalFile.size ?? 0,
+          }
+        : {}),
+    });
   }
 
   return results.sort((a, b) => a.fileName.localeCompare(b.fileName));
@@ -63,17 +91,38 @@ export async function downloadRegionPmtiles(
     idempotent: true,
   });
 
+  // Also download Layer 1 Nautical & Coastal overlay if available in the release
+  let nauticalFile: File | null = null;
+  try {
+    const nauticalDest = new File(dir, region.nauticalFileName);
+    const nauticalUrl = buildGitHubReleaseUrl(region.nauticalFileName, releaseConfig);
+    nauticalFile = await File.downloadFileAsync(nauticalUrl, nauticalDest, {
+      idempotent: true,
+    });
+  } catch {
+    // Overlay may not exist yet for every region; base map still works offline
+    nauticalFile = null;
+  }
+
   return {
     fileName: downloaded.name,
     fileUri: downloaded.uri,
     pmtilesUrl: toMapLibrePmtilesUrl(downloaded.uri),
     sizeBytes: downloaded.size ?? 0,
+    ...(nauticalFile
+      ? {
+          nauticalFileName: nauticalFile.name,
+          nauticalPmtilesUrl: toMapLibrePmtilesUrl(nauticalFile.uri),
+          nauticalSizeBytes: nauticalFile.size ?? 0,
+        }
+      : {}),
   };
 }
 
 /**
  * Lets the user select a .pmtiles file manually copied to their Android device
  * (e.g., via USB cable into Downloads) and copies it into the app's offline map folder.
+ * Supports both base maps and companion `*-nautical.pmtiles` overlays.
  */
 export async function importLocalPmtilesFromPhone(): Promise<InstalledPmtiles | null> {
   const result = await DocumentPicker.getDocumentAsync({
@@ -101,6 +150,20 @@ export async function importLocalPmtilesFromPhone(): Promise<InstalledPmtiles | 
   const source = new File(asset.uri);
   source.copy(destination);
 
+  // If user imported a companion nautical overlay, return the linked base map if present
+  if (safeName.toLowerCase().endsWith('-nautical.pmtiles')) {
+    const baseName = safeName.replace(/-nautical\.pmtiles$/i, '.pmtiles');
+    const matchedBase = listInstalledPmtiles().find((m) => m.fileName === baseName);
+    if (matchedBase) {
+      return matchedBase;
+    }
+  }
+
+  const refreshed = listInstalledPmtiles().find((m) => m.fileName === destination.name);
+  if (refreshed) {
+    return refreshed;
+  }
+
   return {
     fileName: destination.name,
     fileUri: destination.uri,
@@ -114,6 +177,10 @@ export function deleteInstalledPmtiles(fileName: string): void {
   const target = new File(dir, fileName);
   if (target.exists) {
     target.delete();
+  }
+  const companion = new File(dir, getCompanionNauticalName(fileName));
+  if (companion.exists) {
+    companion.delete();
   }
 }
 

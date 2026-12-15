@@ -147,7 +147,11 @@ export default function OfflineMapsScreen() {
                 <View style={styles.rowInfo}>
                   <Text style={styles.fileName}>{file.fileName}</Text>
                   <Text style={styles.fileMeta}>
-                    {formatBytes(file.sizeBytes)} {isActive ? '· ACTIVA' : ''}
+                    {formatBytes(file.sizeBytes)}
+                    {file.nauticalSizeBytes
+                      ? ` + Náutica (${formatBytes(file.nauticalSizeBytes)})`
+                      : ''}
+                    {isActive ? ' · ACTIVA' : ''}
                   </Text>
                 </View>
                 <View style={styles.rowActions}>

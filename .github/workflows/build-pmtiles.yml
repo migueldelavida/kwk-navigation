@@ -8,20 +8,20 @@ on:
         required: true
         default: 'maps-v0.1.0'
       region:
-        description: 'Región a generar'
+        description: 'Región a generar (incluye Capa 1 Náutica OSM/OpenSeaMap)'
         required: true
-        default: 'cl-norte-chico'
+        default: 'default-pilots'
         type: choice
         options:
+          - default-pilots
           - cl-norte-chico
-          - all-pilots
-          - cl-rapa-nui
-          - cl-juan-fernandez
           - cl-centro
           - cl-norte-grande
           - cl-sur
           - cl-patagonia-norte
           - cl-magallanes
+          - cl-rapa-nui
+          - cl-juan-fernandez
 
 permissions:
   contents: write
@@ -33,15 +33,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Osmium & Tippecanoe (for Layer 1 Nautical/Coastal)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osmium-tool build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j$(nproc)
+          sudo make -C /tmp/tippecanoe install
+          tippecanoe --version
+
       - name: Prepare directories
         run: |
-          mkdir -p tools/tiles-pipeline/data tools/tiles-pipeline/out
+          mkdir -p tools/tiles-pipeline/data tools/tiles-pipeline/out /tmp/nautical
 
-      - name: Generate PMTiles with Planetiler
+      - name: Generate Base + Layer 1 Nautical PMTiles
         run: |
-          run_planetiler() {
+          run_region() {
             local id="$1"
             local bounds="$2"
+
+            echo "==> [1/2] Base map (Planetiler): ${id}.pmtiles"
             docker run --rm \
               -v "${{ github.workspace }}/tools/tiles-pipeline/data:/data" \
               -v "${{ github.workspace }}/tools/tiles-pipeline/out:/out" \
@@ -52,32 +68,67 @@ jobs:
               --maxzoom=14 \
               --force \
               --output="/out/${id}.pmtiles"
+
+            echo "==> [2/2] Layer 1 Nautical & Coastal (OSM + OpenSeaMap): ${id}-nautical.pmtiles"
+            local pbf="${{ github.workspace }}/tools/tiles-pipeline/data/sources/chile.osm.pbf"
+            if [ ! -f "$pbf" ]; then
+              pbf=$(find "${{ github.workspace }}/tools/tiles-pipeline/data" -name "*.osm.pbf" | head -n 1)
+            fi
+
+            osmium extract -b "$bounds" "$pbf" -o "/tmp/nautical/${id}.osm.pbf" --overwrite
+            osmium tags-filter "/tmp/nautical/${id}.osm.pbf" \
+              seamark:type \
+              natural=cape,bay,beach,reef,shoal,rock,cliff,peninsula,strait,headland \
+              place=island,islet,hamlet,village,locality \
+              man_made=lighthouse,pier,breakwater,groyne \
+              leisure=slipway,marina \
+              harbour \
+              waterway=dock \
+              -o "/tmp/nautical/${id}-filtered.osm.pbf" --overwrite
+
+            osmium export "/tmp/nautical/${id}-filtered.osm.pbf" \
+              -f geojsonseq \
+              -o "/tmp/nautical/${id}-raw.geojsonl" --overwrite
+
+            node tools/tiles-pipeline/classify-nautical.mjs \
+              "/tmp/nautical/${id}-raw.geojsonl" \
+              "/tmp/nautical/${id}-classified.geojsonl"
+
+            tippecanoe \
+              -o "${{ github.workspace }}/tools/tiles-pipeline/out/${id}-nautical.pmtiles" \
+              -l nautical \
+              -Z 6 -z 14 \
+              --drop-densest-as-needed \
+              --extend-zooms-if-still-dropping \
+              --read-parallel \
+              --force \
+              "/tmp/nautical/${id}-classified.geojsonl"
           }
 
           REGION="${{ inputs.region }}"
-          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-rapa-nui" ]; then
-            run_planetiler "cl-rapa-nui" "-109.52,-27.25,-109.18,-27.01"
+          if [ "$REGION" = "default-pilots" ] || [ "$REGION" = "cl-norte-chico" ]; then
+            run_region "cl-norte-chico" "-72.0,-32.2,-70.4,-25.8"
           fi
-          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-juan-fernandez" ]; then
-            run_planetiler "cl-juan-fernandez" "-80.86,-33.86,-78.75,-33.58"
-          fi
-          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-centro" ]; then
-            run_planetiler "cl-centro" "-72.9,-36.0,-71.0,-32.0"
-          fi
-          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-norte-chico" ]; then
-            run_planetiler "cl-norte-chico" "-72.0,-32.2,-70.4,-25.8"
+          if [ "$REGION" = "default-pilots" ] || [ "$REGION" = "cl-centro" ]; then
+            run_region "cl-centro" "-72.9,-36.0,-71.0,-32.0"
           fi
           if [ "$REGION" = "cl-norte-grande" ]; then
-            run_planetiler "cl-norte-grande" "-71.2,-26.0,-69.5,-18.3"
+            run_region "cl-norte-grande" "-71.2,-26.0,-69.5,-18.3"
           fi
           if [ "$REGION" = "cl-sur" ]; then
-            run_planetiler "cl-sur" "-74.0,-40.3,-72.2,-35.9"
+            run_region "cl-sur" "-74.0,-40.3,-72.2,-35.9"
           fi
           if [ "$REGION" = "cl-patagonia-norte" ]; then
-            run_planetiler "cl-patagonia-norte" "-75.8,-48.5,-72.0,-40.2"
+            run_region "cl-patagonia-norte" "-75.8,-48.5,-72.0,-40.2"
           fi
           if [ "$REGION" = "cl-magallanes" ]; then
-            run_planetiler "cl-magallanes" "-75.8,-56.0,-66.4,-48.4"
+            run_region "cl-magallanes" "-75.8,-56.0,-66.4,-48.4"
+          fi
+          if [ "$REGION" = "cl-rapa-nui" ]; then
+            run_region "cl-rapa-nui" "-109.52,-27.25,-109.18,-27.01"
+          fi
+          if [ "$REGION" = "cl-juan-fernandez" ]; then
+            run_region "cl-juan-fernandez" "-80.86,-33.86,-78.75,-33.58"
           fi
 
           ls -lh tools/tiles-pipeline/out/
@@ -88,5 +139,5 @@ jobs:
           tag_name: ${{ inputs.release_tag }}
           name: "Cartas Offline Chile (${{ inputs.release_tag }})"
           body: |
-            Paquetes vectoriales `.pmtiles` generados desde OpenStreetMap / OpenMapTiles para uso 100% offline en **KWK Navigation**.
+            Paquetes vectoriales `.pmtiles` (mapa base + **Capa 1 Náutica y Costera OSM/OpenSeaMap**: faros, boyas, roqueríos, playas, puntas, caletas, acantilados y rampas) para uso 100% offline en **KWK Navigation**.
           files: tools/tiles-pipeline/out/*.pmtiles
