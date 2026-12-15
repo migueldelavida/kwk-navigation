@@ -1,0 +1,72 @@
+name: Build & Publish Chile PMTiles (GitHub Releases)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag del GitHub Release (ej. maps-v0.1.0)'
+        required: true
+        default: 'maps-v0.1.0'
+      region:
+        description: 'Región a generar'
+        required: true
+        default: 'all-pilots'
+        type: choice
+        options:
+          - all-pilots
+          - cl-rapa-nui
+          - cl-juan-fernandez
+          - cl-centro
+
+permissions:
+  contents: write
+
+jobs:
+  build-pmtiles:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare directories
+        run: |
+          mkdir -p tools/tiles-pipeline/data tools/tiles-pipeline/out
+
+      - name: Generate PMTiles with Planetiler
+        run: |
+          run_planetiler() {
+            local id="$1"
+            local bounds="$2"
+            docker run --rm \
+              -v "${{ github.workspace }}/tools/tiles-pipeline/data:/data" \
+              -v "${{ github.workspace }}/tools/tiles-pipeline/out:/out" \
+              ghcr.io/onthegomap/planetiler:latest \
+              --download \
+              --area=chile \
+              --bounds="$bounds" \
+              --maxzoom=14 \
+              --force \
+              --output="/out/${id}.pmtiles"
+          }
+
+          REGION="${{ inputs.region }}"
+          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-rapa-nui" ]; then
+            run_planetiler "cl-rapa-nui" "-109.52,-27.25,-109.18,-27.01"
+          fi
+          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-juan-fernandez" ]; then
+            run_planetiler "cl-juan-fernandez" "-80.86,-33.86,-78.75,-33.58"
+          fi
+          if [ "$REGION" = "all-pilots" ] || [ "$REGION" = "cl-centro" ]; then
+            run_planetiler "cl-centro" "-72.9,-36.0,-71.0,-32.0"
+          fi
+
+          ls -lh tools/tiles-pipeline/out/
+
+      - name: Publish PMTiles to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: "Cartas Offline Chile (${{ inputs.release_tag }})"
+          body: |
+            Paquetes vectoriales `.pmtiles` generados desde OpenStreetMap / OpenMapTiles para uso 100% offline en **KWK Navigation**.
+          files: tools/tiles-pipeline/out/*.pmtiles

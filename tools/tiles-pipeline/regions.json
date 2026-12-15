@@ -1,0 +1,68 @@
+{
+  "regions": [
+    {
+      "id": "cl-rapa-nui",
+      "name": "Isla de Pascua (Rapa Nui)",
+      "fileName": "cl-rapa-nui.pmtiles",
+      "bounds": "-109.52,-27.25,-109.18,-27.01",
+      "area": "chile",
+      "pilot": true
+    },
+    {
+      "id": "cl-juan-fernandez",
+      "name": "Archipiélago de Juan Fernández",
+      "fileName": "cl-juan-fernandez.pmtiles",
+      "bounds": "-80.86,-33.86,-78.75,-33.58",
+      "area": "chile",
+      "pilot": true
+    },
+    {
+      "id": "cl-centro",
+      "name": "Zona Central (Valparaíso - Maule)",
+      "fileName": "cl-centro.pmtiles",
+      "bounds": "-72.9,-36.0,-71.0,-32.0",
+      "area": "chile",
+      "pilot": true
+    },
+    {
+      "id": "cl-norte-grande",
+      "name": "Norte Grande (Arica - Antofagasta)",
+      "fileName": "cl-norte-grande.pmtiles",
+      "bounds": "-71.2,-26.0,-69.5,-18.3",
+      "area": "chile",
+      "pilot": false
+    },
+    {
+      "id": "cl-norte-chico",
+      "name": "Norte Chico (Atacama - Coquimbo)",
+      "fileName": "cl-norte-chico.pmtiles",
+      "bounds": "-72.0,-32.2,-70.4,-25.8",
+      "area": "chile",
+      "pilot": false
+    },
+    {
+      "id": "cl-sur",
+      "name": "Zona Sur (Biobío - Los Ríos)",
+      "fileName": "cl-sur.pmtiles",
+      "bounds": "-74.0,-40.3,-72.2,-35.9",
+      "area": "chile",
+      "pilot": false
+    },
+    {
+      "id": "cl-patagonia-norte",
+      "name": "Patagonia Norte (Chiloé - Aysén)",
+      "fileName": "cl-patagonia-norte.pmtiles",
+      "bounds": "-75.8,-48.5,-72.0,-40.2",
+      "area": "chile",
+      "pilot": false
+    },
+    {
+      "id": "cl-magallanes",
+      "name": "Patagonia Austral (Magallanes)",
+      "fileName": "cl-magallanes.pmtiles",
+      "bounds": "-75.8,-56.0,-66.4,-48.4",
+      "area": "chile",
+      "pilot": false
+    }
+  ]
+}
