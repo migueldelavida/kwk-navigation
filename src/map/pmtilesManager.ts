@@ -11,6 +11,9 @@ export interface InstalledPmtiles {
   nauticalFileName?: string;
   nauticalPmtilesUrl?: string;
   nauticalSizeBytes?: number;
+  bathyFileName?: string;
+  bathyPmtilesUrl?: string;
+  bathySizeBytes?: number;
 }
 
 function getPmtilesDirectory(): Directory {
@@ -36,6 +39,15 @@ export function getCompanionNauticalName(baseFileName: string): string {
   return baseFileName.replace(/\.pmtiles$/i, '-nautical.pmtiles');
 }
 
+export function getCompanionBathyName(baseFileName: string): string {
+  return baseFileName.replace(/\.pmtiles$/i, '-bathy.pmtiles');
+}
+
+function isCompanionOverlayFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return lower.endsWith('-nautical.pmtiles') || lower.endsWith('-bathy.pmtiles');
+}
+
 export function listInstalledPmtiles(): InstalledPmtiles[] {
   const dir = getPmtilesDirectory();
   const entries = dir.list();
@@ -50,13 +62,12 @@ export function listInstalledPmtiles(): InstalledPmtiles[] {
   const results: InstalledPmtiles[] = [];
 
   for (const [name, file] of allFiles.entries()) {
-    // Companion nautical overlays are attached to their base map instead of listed separately
-    if (name.toLowerCase().endsWith('-nautical.pmtiles')) {
+    if (isCompanionOverlayFile(name)) {
       continue;
     }
 
-    const nauticalName = getCompanionNauticalName(name);
-    const nauticalFile = allFiles.get(nauticalName);
+    const nauticalFile = allFiles.get(getCompanionNauticalName(name));
+    const bathyFile = allFiles.get(getCompanionBathyName(name));
 
     results.push({
       fileName: name,
@@ -70,10 +81,31 @@ export function listInstalledPmtiles(): InstalledPmtiles[] {
             nauticalSizeBytes: nauticalFile.size ?? 0,
           }
         : {}),
+      ...(bathyFile
+        ? {
+            bathyFileName: bathyFile.name,
+            bathyPmtilesUrl: toMapLibrePmtilesUrl(bathyFile.uri),
+            bathySizeBytes: bathyFile.size ?? 0,
+          }
+        : {}),
     });
   }
 
   return results.sort((a, b) => a.fileName.localeCompare(b.fileName));
+}
+
+async function tryDownloadOptionalOverlay(
+  dir: Directory,
+  fileName: string,
+  releaseConfig = DEFAULT_GITHUB_RELEASES
+): Promise<File | null> {
+  try {
+    const dest = new File(dir, fileName);
+    const url = buildGitHubReleaseUrl(fileName, releaseConfig);
+    return await File.downloadFileAsync(url, dest, { idempotent: true });
+  } catch {
+    return null;
+  }
 }
 
 export async function downloadRegionPmtiles(
@@ -91,18 +123,11 @@ export async function downloadRegionPmtiles(
     idempotent: true,
   });
 
-  // Also download Layer 1 Nautical & Coastal overlay if available in the release
-  let nauticalFile: File | null = null;
-  try {
-    const nauticalDest = new File(dir, region.nauticalFileName);
-    const nauticalUrl = buildGitHubReleaseUrl(region.nauticalFileName, releaseConfig);
-    nauticalFile = await File.downloadFileAsync(nauticalUrl, nauticalDest, {
-      idempotent: true,
-    });
-  } catch {
-    // Overlay may not exist yet for every region; base map still works offline
-    nauticalFile = null;
-  }
+  // Download Layer 1 Nautical & Layer 2 Bathymetry overlays if published in the release
+  const [nauticalFile, bathyFile] = await Promise.all([
+    tryDownloadOptionalOverlay(dir, region.nauticalFileName, releaseConfig),
+    tryDownloadOptionalOverlay(dir, region.bathyFileName, releaseConfig),
+  ]);
 
   return {
     fileName: downloaded.name,
@@ -116,13 +141,20 @@ export async function downloadRegionPmtiles(
           nauticalSizeBytes: nauticalFile.size ?? 0,
         }
       : {}),
+    ...(bathyFile
+      ? {
+          bathyFileName: bathyFile.name,
+          bathyPmtilesUrl: toMapLibrePmtilesUrl(bathyFile.uri),
+          bathySizeBytes: bathyFile.size ?? 0,
+        }
+      : {}),
   };
 }
 
 /**
  * Lets the user select a .pmtiles file manually copied to their Android device
  * (e.g., via USB cable into Downloads) and copies it into the app's offline map folder.
- * Supports both base maps and companion `*-nautical.pmtiles` overlays.
+ * Supports base maps as well as companion `*-nautical.pmtiles` and `*-bathy.pmtiles` overlays.
  */
 export async function importLocalPmtilesFromPhone(): Promise<InstalledPmtiles | null> {
   const result = await DocumentPicker.getDocumentAsync({
@@ -150,9 +182,8 @@ export async function importLocalPmtilesFromPhone(): Promise<InstalledPmtiles | 
   const source = new File(asset.uri);
   source.copy(destination);
 
-  // If user imported a companion nautical overlay, return the linked base map if present
-  if (safeName.toLowerCase().endsWith('-nautical.pmtiles')) {
-    const baseName = safeName.replace(/-nautical\.pmtiles$/i, '.pmtiles');
+  if (isCompanionOverlayFile(safeName)) {
+    const baseName = safeName.replace(/-(?:nautical|bathy)\.pmtiles$/i, '.pmtiles');
     const matchedBase = listInstalledPmtiles().find((m) => m.fileName === baseName);
     if (matchedBase) {
       return matchedBase;
@@ -174,13 +205,16 @@ export async function importLocalPmtilesFromPhone(): Promise<InstalledPmtiles | 
 
 export function deleteInstalledPmtiles(fileName: string): void {
   const dir = getPmtilesDirectory();
-  const target = new File(dir, fileName);
-  if (target.exists) {
-    target.delete();
-  }
-  const companion = new File(dir, getCompanionNauticalName(fileName));
-  if (companion.exists) {
-    companion.delete();
+  const candidates = [
+    fileName,
+    getCompanionNauticalName(fileName),
+    getCompanionBathyName(fileName),
+  ];
+  for (const name of candidates) {
+    const file = new File(dir, name);
+    if (file.exists) {
+      file.delete();
+    }
   }
 }
 

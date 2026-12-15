@@ -151,6 +151,9 @@ export default function OfflineMapsScreen() {
                     {file.nauticalSizeBytes
                       ? ` + Náutica (${formatBytes(file.nauticalSizeBytes)})`
                       : ''}
+                    {file.bathySizeBytes
+                      ? ` + Prof (${formatBytes(file.bathySizeBytes)})`
+                      : ''}
                     {isActive ? ' · ACTIVA' : ''}
                   </Text>
                 </View>

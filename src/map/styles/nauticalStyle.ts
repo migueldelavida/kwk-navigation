@@ -19,6 +19,8 @@ const PALETTES = {
     cliff: '#78350F',
     pier: '#334155',
     slipway: '#0D9488',
+    isobathLine: '#1E6091',
+    isobathLabel: '#0C4A6E',
     textMain: '#0F172A',
     textWater: '#1D4E89',
     textPoi: '#7C2D12',
@@ -40,6 +42,8 @@ const PALETTES = {
     cliff: '#8C2D19',
     pier: '#7F1D1D',
     slipway: '#B91C1C',
+    isobathLine: '#7F1D1D',
+    isobathLabel: '#EF4444',
     textMain: '#FF5C52',
     textWater: '#CC3B33',
     textPoi: '#FF7A70',
@@ -52,13 +56,17 @@ export interface NauticalStyleOptions {
   pmtilesUrl: string | null;
   nauticalPmtilesUrl?: string | null;
   showNauticalLayer?: boolean;
+  bathyPmtilesUrl?: string | null;
+  showBathyLayer?: boolean;
   theme?: MapThemeMode;
 }
 
 /**
  * Generates an offline-first MapLibre StyleSpecification combining:
  * 1. Base map (.pmtiles from Planetiler/OpenMapTiles)
- * 2. Optional Layer 1 Nautical & Coastal overlay (*-nautical.pmtiles from OSM + OpenSeaMap)
+ * 2. Optional Layer 2 Bathymetry overlay (*-bathy.pmtiles from NOAA ETOPO 2022 15s)
+ *    with depth shading bands & labeled isobaths (10m–2000m)
+ * 3. Optional Layer 1 Nautical & Coastal overlay (*-nautical.pmtiles from OSM + OpenSeaMap)
  *    with lighthouses, buoys, rocks/reefs, beaches, cliffs, piers, slipways, capes, bays & caletas.
  */
 export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecification {
@@ -66,6 +74,8 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
     pmtilesUrl,
     nauticalPmtilesUrl = null,
     showNauticalLayer = true,
+    bathyPmtilesUrl = null,
+    showBathyLayer = true,
     theme = 'day',
   } = options;
   const c = PALETTES[theme];
@@ -93,6 +103,14 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
       url: pmtilesUrl,
     },
   };
+
+  const hasBathy = Boolean(bathyPmtilesUrl && showBathyLayer);
+  if (hasBathy && bathyPmtilesUrl) {
+    sources.bathy = {
+      type: 'vector',
+      url: bathyPmtilesUrl,
+    };
+  }
 
   const hasNautical = Boolean(nauticalPmtilesUrl && showNauticalLayer);
   if (hasNautical && nauticalPmtilesUrl) {
@@ -129,6 +147,73 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
         'fill-color': c.ocean,
       },
     },
+  ];
+
+  // --- LAYER 2 BATHYMETRY: DEPTH BANDS + ISOBATHS (NOAA ETOPO 2022) ---
+  if (hasBathy) {
+    layers.push(
+      {
+        id: 'bathy-depth-bands',
+        type: 'fill',
+        source: 'bathy',
+        'source-layer': 'bathy_bands',
+        paint: {
+          'fill-color':
+            theme === 'day'
+              ? [
+                  'step',
+                  ['get', 'depth_min'],
+                  '#D4F1F9', // 0-10m (very shallow)
+                  10,
+                  '#BAE6FD', // 10-20m
+                  20,
+                  '#93C5FD', // 20-50m
+                  50,
+                  '#7DD3FC', // 50-100m
+                  100,
+                  '#60A5FA', // 100-200m
+                  200,
+                  '#3B82F6', // 200-500m
+                  500,
+                  '#2563EB', // 500-1000m
+                  1000,
+                  '#1D4ED8', // 1000-2000m
+                  2000,
+                  '#1E3A8A', // >2000m deep ocean
+                ]
+              : [
+                  'step',
+                  ['get', 'depth_min'],
+                  '#181214',
+                  20,
+                  '#130D10',
+                  100,
+                  '#0E0A0D',
+                  500,
+                  '#09070A',
+                  1000,
+                  '#050408',
+                ],
+          'fill-opacity': theme === 'day' ? 0.55 : 0.75,
+        },
+      },
+      {
+        id: 'bathy-isobaths-line',
+        type: 'line',
+        source: 'bathy',
+        'source-layer': 'isobaths',
+        minzoom: 7,
+        paint: {
+          'line-color': c.isobathLine,
+          'line-width': ['case', ['<=', ['get', 'depth'], 50], 1.2, 0.8],
+          'line-opacity': 0.75,
+        },
+      }
+    );
+  }
+
+  // Coastline, waterways, roads, boundaries on top of bathymetry
+  layers.push(
     {
       id: 'water-outline',
       type: 'line',
@@ -136,7 +221,7 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
       'source-layer': 'water',
       paint: {
         'line-color': c.coastline,
-        'line-width': 1.4,
+        'line-width': 1.5,
       },
     },
     {
@@ -183,8 +268,8 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
         'circle-stroke-color': '#FFFFFF',
         'circle-stroke-width': 1.2,
       },
-    },
-  ];
+    }
+  );
 
   // --- LAYER 1 NAUTICAL & COASTAL OVERLAY (OSM + OpenSeaMap) ---
   if (hasNautical) {
@@ -282,6 +367,29 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
         },
       }
     );
+  }
+
+  // --- ISOBATH DEPTH LABELS (Layer 2) ---
+  if (hasBathy) {
+    layers.push({
+      id: 'bathy-isobaths-labels',
+      type: 'symbol',
+      source: 'bathy',
+      'source-layer': 'isobaths',
+      minzoom: 8,
+      layout: {
+        'symbol-placement': 'line',
+        'text-field': ['get', 'label'],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': 10,
+        'symbol-spacing': 260,
+      },
+      paint: {
+        'text-color': c.isobathLabel,
+        'text-halo-color': c.textHalo,
+        'text-halo-width': 1.4,
+      },
+    });
   }
 
   // --- BASE COASTAL & PLACE LABELS ---
@@ -382,7 +490,7 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
     }
   );
 
-  // --- LAYER 1 DETAILED COASTAL & NAUTICAL LABELS (Capes, Bays, Beaches, Lighthouses, Rocks) ---
+  // --- LAYER 1 DETAILED COASTAL & NAUTICAL LABELS ---
   if (hasNautical) {
     layers.push(
       {

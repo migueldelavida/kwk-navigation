@@ -60,6 +60,7 @@ export default function NavigationMapScreen() {
 
   const [theme, setTheme] = useState<MapThemeMode>('day');
   const [showNauticalLayer, setShowNauticalLayer] = useState(true);
+  const [showBathyLayer, setShowBathyLayer] = useState(true);
   const [gnss, setGnss] = useState<GnssFix | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'requesting' | 'active' | 'denied'>('requesting');
 
@@ -85,9 +86,18 @@ export default function NavigationMapScreen() {
         pmtilesUrl: activeFile?.pmtilesUrl ?? null,
         nauticalPmtilesUrl: activeFile?.nauticalPmtilesUrl ?? null,
         showNauticalLayer,
+        bathyPmtilesUrl: activeFile?.bathyPmtilesUrl ?? null,
+        showBathyLayer,
         theme,
       }),
-    [activeFile?.pmtilesUrl, activeFile?.nauticalPmtilesUrl, showNauticalLayer, theme]
+    [
+      activeFile?.pmtilesUrl,
+      activeFile?.nauticalPmtilesUrl,
+      activeFile?.bathyPmtilesUrl,
+      showNauticalLayer,
+      showBathyLayer,
+      theme,
+    ]
   );
 
   // Move camera when user selects a region, route, marker, or pilot jump chip
@@ -537,7 +547,7 @@ export default function NavigationMapScreen() {
         >
           <Text style={[styles.mapBadgeText, isNight && styles.nightText]} numberOfLines={1}>
             {activeFile
-              ? `Carta: ${activeFile.fileName}${activeFile.nauticalPmtilesUrl ? ' + Náutica' : ''}`
+              ? `Carta: ${activeFile.fileName}${activeFile.nauticalPmtilesUrl ? ' +N' : ''}${activeFile.bathyPmtilesUrl ? ' +P' : ''}`
               : 'Sin carta .pmtiles (Toca aquí)'}
           </Text>
         </Pressable>
@@ -621,6 +631,26 @@ export default function NavigationMapScreen() {
                 ]}
               >
                 {showNauticalLayer ? 'Náutica: ON' : 'Náutica: OFF'}
+              </Text>
+            </Pressable>
+          )}
+          {activeFile?.bathyPmtilesUrl && (
+            <Pressable
+              style={[
+                styles.chip,
+                showBathyLayer && styles.bathyChipActive,
+                isNight && styles.nightSurface,
+              ]}
+              onPress={() => setShowBathyLayer((v) => !v)}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  showBathyLayer && styles.nauticalChipTextActive,
+                  isNight && styles.nightText,
+                ]}
+              >
+                {showBathyLayer ? 'Prof: ON' : 'Prof: OFF'}
               </Text>
             </Pressable>
           )}
@@ -887,6 +917,10 @@ const styles = StyleSheet.create({
   nauticalChipActive: {
     backgroundColor: '#7E22CE',
     borderColor: '#D8B4FE',
+  },
+  bathyChipActive: {
+    backgroundColor: '#1D4ED8',
+    borderColor: '#93C5FD',
   },
   nauticalChipTextActive: {
     color: '#FFFFFF',
