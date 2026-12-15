@@ -17,7 +17,7 @@ export interface MapRegion {
  * Can be overridden at runtime from the Offline Maps screen.
  */
 export const DEFAULT_GITHUB_RELEASES = {
-  owner: 'YOUR_GITHUB_USER',
+  owner: 'migueldelavida',
   repo: 'kwk-navigation',
   tag: 'maps-v0.1.0',
 };
