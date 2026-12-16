@@ -48,7 +48,7 @@ jobs:
           gdal_contour --version
 
           # Install go-pmtiles CLI for MBTiles -> PMTiles conversion (Satellite layer)
-          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v1.22.4/go-pmtiles_1.22.4_Linux_x86_64.tar.gz" -o /tmp/pmtiles.tar.gz
+          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz" -o /tmp/pmtiles.tar.gz
           tar -xzf /tmp/pmtiles.tar.gz -C /tmp pmtiles
           sudo mv /tmp/pmtiles /usr/local/bin/pmtiles
           pmtiles version
