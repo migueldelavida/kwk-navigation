@@ -30,11 +30,12 @@ const MANUAL_SECTIONS: ManualSection[] = [
   },
   {
     id: 'routes',
-    title: '3. Planificar y Navegar Rutas en Kayak',
+    title: '3. Crear, Modificar y Comentar Rutas en el Mapa',
     items: [
-      'En "Mapa", toca "+ Ruta" y luego toca la pantalla en cada punto de paso (waypoint). Verás la distancia total en millas náuticas (nm) y el tiempo estimado (ETA).',
-      'Toca el botón de velocidad (ej. 3.0 kn) para ajustar tu ritmo real de paleo entre 2.0 y 4.5 nudos.',
-      'Al tocar "Guardar Ruta", la ruta queda activa en el HUD inferior con: selector de waypoint (◀ WP ▶), distancia al waypoint (DIST), rumbo verdadero (BRG), desvío lateral de ruta (XTE IZQ/DER), ETA y hora local de OCASO calculada offline.',
+      'En "Mapa", toca "+ Ruta" para crear una ruta nueva o toca "Editar" en una ruta activa (o desde la pestaña "Rutas") para modificarla directamente sin salir del mapa.',
+      'Agregar puntos: toca cualquier lugar del mapa para añadir waypoints. Las distancias se muestran en kilómetros (km) y la velocidad de paleo en km/h (ajustable de 3.5 a 8.5 km/h).',
+      'Mover un punto: mantén presionado un waypoint sobre el mapa (o selecciónalo y toca "✋ Mover") y luego toca la nueva ubicación donde deseas reubicarlo.',
+      'Comentarios / Tips por punto: toca cualquier waypoint mientras editas para darle nombre y escribir recomendaciones (ej. "rompiente en marea baja", "playa de resguardo"). Al navegar, el tip aparece automáticamente en el HUD (💡) y se conserva al exportar/importar GPX.',
     ],
   },
   {
@@ -61,7 +62,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
     items: [
       'Bloqueo Agua (🔒): activa una capa protectora para que las gotas de mar no muevan el mapa ni presionen botones. Para desbloquear, mantén pulsado el botón amarillo superior durante 1.5 segundos.',
       'Botón SOS (rojo): abre una pantalla de alto contraste con tus coordenadas en formato VHF (DD° MM.MMM′ S / W), rumbo y distancia a tu punto de escape más cercano, guion listo para Canal 16 VHF (Armada de Chile) y acceso directo al 137 (Emergencias Marítimas).',
-      'AVISO LEGAL: KWK Navigation es un proyecto open-source de apoyo a la navegación. NO sustituye cartas náuticas oficiales del SHOA, Tablas de Mareas Pub. 3009, brújula de cubierta, radio VHF ni el criterio del navegante.',
+      'AVISO LEGAL: KWK-Navegante es un proyecto open-source de apoyo a la navegación. NO sustituye cartas náuticas oficiales del SHOA, Tablas de Mareas Pub. 3009, brújula de cubierta, radio VHF ni el criterio del navegante.',
     ],
   },
 ];
@@ -72,7 +73,7 @@ export default function ManualScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.heroCard}>
-        <Text style={styles.heroTitle}>Manual de Uso · KWK Navigation</Text>
+        <Text style={styles.heroTitle}>Manual de Uso · KWK-Navegante</Text>
         <Text style={styles.heroSubtitle}>
           Guía rápida 100% offline para navegación en kayak de mar en Chile. Toca cualquier sección
           para expandir.

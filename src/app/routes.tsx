@@ -5,7 +5,7 @@ import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { SavedRoute, SavedTrack } from '../db/storage';
-import { formatEta, totalDistanceNm } from '../navigation/geodesic';
+import { formatDistanceKm, formatEtaKm, totalDistanceKm } from '../navigation/geodesic';
 import { exportRouteToGpx, exportTrackToGpx, parseGpxXml } from '../navigation/gpx';
 import { formatVhfCoord } from '../navigation/nauticalFormat';
 import { focusMapLocation } from '../state/mapSelection';
@@ -16,6 +16,8 @@ import {
   removeKayakMarker,
   removeSavedRoute,
   removeSavedTrack,
+  requestEditRouteOnMap,
+  routeSpeedKmh,
   setActiveRoute,
   setViewedTrack,
   useNavigationStore,
@@ -46,13 +48,13 @@ export default function RoutesAndGpxScreen() {
         return;
       }
 
-      const route = createSavedRoute(parsed.name, parsed.points, nav.defaultPaddleSpeedKn);
+      const route = createSavedRoute(parsed.name, parsed.points, nav.defaultPaddleSpeedKmh);
       const first = route.points[0];
       focusMapLocation([first.lng, first.lat], 12);
 
       Alert.alert(
         'GPX importado',
-        `"${route.name}" (${route.points.length} pts · ${totalDistanceNm(route.points).toFixed(2)} nm) cargada en el mapa.`,
+        `"${route.name}" (${route.points.length} pts · ${formatDistanceKm(totalDistanceKm(route.points))}) cargada en el mapa.`,
         [{ text: 'Ir al mapa', onPress: () => router.push('/') }]
       );
     } catch (error) {
@@ -88,6 +90,11 @@ export default function RoutesAndGpxScreen() {
     if (route.points.length > 0) {
       focusMapLocation([route.points[0].lng, route.points[0].lat], 12);
     }
+    router.push('/');
+  };
+
+  const handleEditRoute = (route: SavedRoute) => {
+    requestEditRouteOnMap(route.id);
     router.push('/');
   };
 
@@ -138,16 +145,19 @@ export default function RoutesAndGpxScreen() {
             </Text>
           ) : (
             nav.routes.map((route) => {
-              const dist = totalDistanceNm(route.points);
+              const distKm = totalDistanceKm(route.points);
+              const speedKmh = routeSpeedKmh(route);
               const isActive = nav.activeRouteId === route.id;
+              const notesCount = route.points.filter((p) => p.notes?.trim()).length;
               return (
                 <View key={route.id} style={styles.card}>
                   <Text style={styles.cardTitle}>
                     {route.name} {isActive ? '· ACTIVA' : ''}
                   </Text>
                   <Text style={styles.cardMeta}>
-                    {route.points.length} waypoints · {dist.toFixed(2)} nm · ETA{' '}
-                    {formatEta(dist, route.paddleSpeedKn)} ({route.paddleSpeedKn.toFixed(1)} kn)
+                    {route.points.length} pts · {formatDistanceKm(distKm)} · ETA{' '}
+                    {formatEtaKm(distKm, speedKmh)} ({speedKmh.toFixed(1)} km/h)
+                    {notesCount > 0 ? ` · 💡 ${notesCount} tip(s)` : ''}
                   </Text>
                   <View style={styles.actionsRow}>
                     <Pressable
@@ -157,12 +167,18 @@ export default function RoutesAndGpxScreen() {
                       <Text style={styles.actionText}>Navegar</Text>
                     </Pressable>
                     <Pressable
+                      style={[styles.actionBtn, styles.editAction]}
+                      onPress={() => handleEditRoute(route)}
+                    >
+                      <Text style={styles.actionText}>Editar</Text>
+                    </Pressable>
+                    <Pressable
                       style={styles.actionBtn}
                       onPress={() =>
                         shareGpxFile(route.name, exportRouteToGpx(route.name, route.points))
                       }
                     >
-                      <Text style={styles.actionText}>Exportar GPX</Text>
+                      <Text style={styles.actionText}>GPX</Text>
                     </Pressable>
                     <Pressable
                       style={[styles.actionBtn, styles.dangerAction]}
@@ -187,37 +203,40 @@ export default function RoutesAndGpxScreen() {
               recorrido en kayak.
             </Text>
           ) : (
-            nav.tracks.map((track) => (
-              <View key={track.id} style={styles.card}>
-                <Text style={styles.cardTitle}>{track.name}</Text>
-                <Text style={styles.cardMeta}>
-                  {track.distanceNm.toFixed(2)} nm · {track.points.length} puntos GPS ·{' '}
-                  {new Date(track.startedAt).toLocaleString()}
-                </Text>
-                <View style={styles.actionsRow}>
-                  <Pressable
-                    style={[styles.actionBtn, styles.primaryAction]}
-                    onPress={() => handleViewTrack(track)}
-                  >
-                    <Text style={styles.actionText}>Ver en mapa</Text>
-                  </Pressable>
-                  <Pressable
-                    style={styles.actionBtn}
-                    onPress={() =>
-                      shareGpxFile(track.name, exportTrackToGpx(track.name, track.points))
-                    }
-                  >
-                    <Text style={styles.actionText}>Exportar GPX</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[styles.actionBtn, styles.dangerAction]}
-                    onPress={() => removeSavedTrack(track.id)}
-                  >
-                    <Text style={styles.actionText}>Borrar</Text>
-                  </Pressable>
+            nav.tracks.map((track) => {
+              const distKm = totalDistanceKm(track.points);
+              return (
+                <View key={track.id} style={styles.card}>
+                  <Text style={styles.cardTitle}>{track.name}</Text>
+                  <Text style={styles.cardMeta}>
+                    {formatDistanceKm(distKm)} · {track.points.length} puntos GPS ·{' '}
+                    {new Date(track.startedAt).toLocaleString()}
+                  </Text>
+                  <View style={styles.actionsRow}>
+                    <Pressable
+                      style={[styles.actionBtn, styles.primaryAction]}
+                      onPress={() => handleViewTrack(track)}
+                    >
+                      <Text style={styles.actionText}>Ver en mapa</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.actionBtn}
+                      onPress={() =>
+                        shareGpxFile(track.name, exportTrackToGpx(track.name, track.points))
+                      }
+                    >
+                      <Text style={styles.actionText}>Exportar GPX</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.actionBtn, styles.dangerAction]}
+                      onPress={() => removeSavedTrack(track.id)}
+                    >
+                      <Text style={styles.actionText}>Borrar</Text>
+                    </Pressable>
+                  </View>
                 </View>
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       )}
@@ -352,7 +371,7 @@ const styles = StyleSheet.create({
   },
   actionsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     marginTop: 6,
   },
   actionBtn: {
@@ -365,13 +384,16 @@ const styles = StyleSheet.create({
   primaryAction: {
     backgroundColor: '#0284C7',
   },
+  editAction: {
+    backgroundColor: '#D97706',
+  },
   dangerAction: {
     backgroundColor: '#B91C1C',
-    flex: 0.7,
+    flex: 0.75,
   },
   actionText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
 });

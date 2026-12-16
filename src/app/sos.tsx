@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { findNearestTideStation } from '../marine/tidesEngine';
-import { bearingDeg, distanceNm } from '../navigation/geodesic';
+import { bearingDeg, distanceKm, formatDistanceKm } from '../navigation/geodesic';
 import { formatHeading, formatVhfCoord } from '../navigation/nauticalFormat';
 import { useNavigationStore } from '../state/navigationStore';
 
@@ -58,14 +58,14 @@ export default function SosVhfScreen() {
     let best = safeMarkers[0];
     let bestDist = Infinity;
     for (const m of safeMarkers) {
-      const d = distanceNm({ lat: coords.lat, lng: coords.lng }, { lat: m.lat, lng: m.lng });
+      const d = distanceKm({ lat: coords.lat, lng: coords.lng }, { lat: m.lat, lng: m.lng });
       if (d < bestDist) {
         bestDist = d;
         best = m;
       }
     }
     const brg = bearingDeg({ lat: coords.lat, lng: coords.lng }, { lat: best.lat, lng: best.lng });
-    return { marker: best, distNm: bestDist, brg };
+    return { marker: best, distKm: bestDist, brg };
   }, [coords, nav.markers]);
 
   const nearestStation = useMemo(
@@ -102,7 +102,7 @@ export default function SosVhfScreen() {
         <Text style={styles.label}>PUNTO DE ESCAPE / REFERENCIA MÁS CERCANO</Text>
         {nearestEscape ? (
           <Text style={styles.infoValue}>
-            {nearestEscape.marker.name} — {nearestEscape.distNm.toFixed(2)} nm · Rumbo{' '}
+            {nearestEscape.marker.name} — {formatDistanceKm(nearestEscape.distKm)} · Rumbo{' '}
             {formatHeading(nearestEscape.brg)}
           </Text>
         ) : (
@@ -113,11 +113,13 @@ export default function SosVhfScreen() {
         {nearestStation && coords && (
           <Text style={styles.infoSub}>
             Puerto ref.: {nearestStation.name} (
-            {distanceNm(
-              { lat: coords.lat, lng: coords.lng },
-              { lat: nearestStation.lat, lng: nearestStation.lng }
-            ).toFixed(1)}{' '}
-            nm)
+            {formatDistanceKm(
+              distanceKm(
+                { lat: coords.lat, lng: coords.lng },
+                { lat: nearestStation.lat, lng: nearestStation.lng }
+              )
+            )}
+            )
           </Text>
         )}
       </View>

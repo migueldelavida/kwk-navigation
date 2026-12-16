@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "KWK Navigation",
+    "name": "KWK-Navegante",
     "slug": "kwk-navigation",
     "owner": "migueldelavida",
     "scheme": "kwk-navigation",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -37,7 +37,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "KWK Navigation necesita acceso al GPS para mostrar tu posición, velocidad (SOG) y rumbo (COG) en el mar sin conexión a internet."
+          "locationWhenInUsePermission": "KWK-Navegante necesita acceso al GPS para mostrar tu posición, velocidad y rumbo en el mar sin conexión a internet."
         }
       ],
       "expo-sqlite",

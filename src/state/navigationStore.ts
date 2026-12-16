@@ -14,7 +14,7 @@ import {
   type SavedRoute,
   type SavedTrack,
 } from '../db/storage';
-import { totalDistanceNm, type LatLngPoint } from '../navigation/geodesic';
+import { totalDistanceKm, type LatLngPoint } from '../navigation/geodesic';
 
 export interface NavigationStoreState {
   routes: SavedRoute[];
@@ -23,7 +23,11 @@ export interface NavigationStoreState {
   activeRouteId: string | null;
   activeWaypointIndex: number;
   viewedTrackId: string | null;
-  defaultPaddleSpeedKn: number;
+  /** Default kayak cruising speed in km/h (5.5 km/h ≈ 3.0 kn) */
+  defaultPaddleSpeedKmh: number;
+  /** Request to open an existing route directly in the map route editor */
+  pendingEditRouteId: string | null;
+  pendingEditNonce: number;
 }
 
 let state: NavigationStoreState = {
@@ -33,13 +37,23 @@ let state: NavigationStoreState = {
   activeRouteId: null,
   activeWaypointIndex: 0,
   viewedTrackId: null,
-  defaultPaddleSpeedKn: 3.0,
+  defaultPaddleSpeedKmh: 5.5,
+  pendingEditRouteId: null,
+  pendingEditNonce: 0,
 };
 
 const listeners = new Set<() => void>();
+const editRouteListeners = new Set<(routeId: string) => void>();
 
 function notify() {
   listeners.forEach((fn) => fn());
+}
+
+export function subscribeEditRouteRequests(callback: (routeId: string) => void): () => void {
+  editRouteListeners.add(callback);
+  return () => {
+    editRouteListeners.delete(callback);
+  };
 }
 
 export function reloadNavigationData(): void {
@@ -55,13 +69,14 @@ export function reloadNavigationData(): void {
 export function createSavedRoute(
   name: string,
   points: LatLngPoint[],
-  paddleSpeedKn = state.defaultPaddleSpeedKn
+  paddleSpeedKmh = state.defaultPaddleSpeedKmh
 ): SavedRoute {
   const route: SavedRoute = {
     id: `rte_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name: name.trim() || `Ruta ${new Date().toLocaleDateString()}`,
     points,
-    paddleSpeedKn,
+    // Column stores cruising speed value (km/h in v0.6+)
+    paddleSpeedKn: paddleSpeedKmh,
     createdAt: Date.now(),
   };
   dbSaveRoute(route);
@@ -73,6 +88,51 @@ export function createSavedRoute(
   };
   notify();
   return route;
+}
+
+export function updateSavedRoute(
+  id: string,
+  name: string,
+  points: LatLngPoint[],
+  paddleSpeedKmh = state.defaultPaddleSpeedKmh
+): SavedRoute {
+  const existing = state.routes.find((r) => r.id === id);
+  const updated: SavedRoute = {
+    id,
+    name: name.trim() || existing?.name || `Ruta ${new Date().toLocaleDateString()}`,
+    points,
+    paddleSpeedKn: paddleSpeedKmh,
+    createdAt: existing?.createdAt ?? Date.now(),
+  };
+  dbSaveRoute(updated);
+  state = {
+    ...state,
+    routes: listRoutes(),
+    activeRouteId: updated.id,
+    activeWaypointIndex: Math.min(state.activeWaypointIndex, Math.max(0, points.length - 1)),
+  };
+  notify();
+  return updated;
+}
+
+export function requestEditRouteOnMap(routeId: string): void {
+  state = {
+    ...state,
+    activeRouteId: routeId,
+    pendingEditRouteId: routeId,
+    pendingEditNonce: state.pendingEditNonce + 1,
+  };
+  notify();
+  editRouteListeners.forEach((fn) => fn(routeId));
+}
+
+export function clearPendingEditRoute(): void {
+  if (!state.pendingEditRouteId) return;
+  state = {
+    ...state,
+    pendingEditRouteId: null,
+  };
+  notify();
 }
 
 export function removeSavedRoute(id: string): void {
@@ -116,7 +176,8 @@ export function createSavedTrack(
     id: `trk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name: name.trim() || `Track ${new Date(startedAt).toLocaleString()}`,
     points,
-    distanceNm: totalDistanceNm(points),
+    // Stored as km in v0.6+
+    distanceNm: totalDistanceKm(points),
     startedAt,
     endedAt,
   };
@@ -182,12 +243,17 @@ export function removeKayakMarker(id: string): void {
   notify();
 }
 
-export function setDefaultPaddleSpeed(speedKn: number): void {
+export function setDefaultPaddleSpeedKmh(speedKmh: number): void {
   state = {
     ...state,
-    defaultPaddleSpeedKn: Math.max(1.0, Math.min(6.0, Number(speedKn.toFixed(1)))),
+    defaultPaddleSpeedKmh: Math.max(2.5, Math.min(10.0, Number(speedKmh.toFixed(1)))),
   };
   notify();
+}
+
+/** Normalizes legacy routes saved with <= 4.5 kn into realistic km/h if needed. */
+export function routeSpeedKmh(route: SavedRoute): number {
+  return route.paddleSpeedKn > 0 ? route.paddleSpeedKn : 5.5;
 }
 
 export function categoryLabel(category: KayakMarkerCategory): string {

@@ -4,37 +4,43 @@ import {
   GeoJSONSource,
   Layer,
   Map,
+  type MapRef,
   type PressEvent,
 } from '@maplibre/maplibre-react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { KayakMarkerCategory } from '../db/storage';
 import { CHILE_REGIONS } from '../map/regions';
 import { buildNauticalStyle, type MapThemeMode } from '../map/styles/nauticalStyle';
 import {
   bearingDeg,
-  crossTrackErrorNm,
-  distanceNm,
-  formatEta,
-  formatXte,
+  crossTrackErrorKm,
+  distanceKm,
+  formatDistanceKm,
+  formatEtaKm,
+  formatXteKm,
   getLocalSunsetLabel,
-  totalDistanceNm,
+  totalDistanceKm,
   type LatLngPoint,
 } from '../navigation/geodesic';
-import { formatHeading, formatVhfCoord, mpsToKnots } from '../navigation/nauticalFormat';
+import { formatHeading, formatVhfCoord, mpsToKmh } from '../navigation/nauticalFormat';
 import { focusMapLocation, useActiveMapState } from '../state/mapSelection';
 import {
   categoryColor,
   categoryLabel,
+  clearPendingEditRoute,
   createKayakMarker,
   createSavedRoute,
   createSavedTrack,
+  routeSpeedKmh,
   setActiveRoute,
   setActiveWaypointIndex,
-  setDefaultPaddleSpeed,
+  setDefaultPaddleSpeedKmh,
+  subscribeEditRouteRequests,
+  updateSavedRoute,
   useNavigationStore,
 } from '../state/navigationStore';
 
@@ -56,6 +62,7 @@ export default function NavigationMapScreen() {
 
   const { activeFile, targetCenter, targetZoom, cameraNonce } = useActiveMapState();
   const nav = useNavigationStore();
+  const mapRef = useRef<MapRef>(null);
   const cameraRef = useRef<CameraRef>(null);
 
   const [theme, setTheme] = useState<MapThemeMode>('day');
@@ -66,10 +73,13 @@ export default function NavigationMapScreen() {
   const [gnss, setGnss] = useState<GnssFix | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'requesting' | 'active' | 'denied'>('requesting');
 
-  // Interaction state
+  // Route & marker editing state (all inline on the map without leaving the viewport)
   const [mode, setMode] = useState<InteractionMode>('browse');
+  const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
   const [draftPoints, setDraftPoints] = useState<LatLngPoint[]>([]);
   const [draftName, setDraftName] = useState('');
+  const [selectedWpIndex, setSelectedWpIndex] = useState<number | null>(null);
+  const [movingWpIndex, setMovingWpIndex] = useState<number | null>(null);
   const [markerCategory, setMarkerCategory] = useState<KayakMarkerCategory>('launch');
 
   // Live Track recording state
@@ -81,6 +91,28 @@ export default function NavigationMapScreen() {
   useEffect(() => {
     isRecordingRef.current = isRecording;
   }, [isRecording]);
+
+  const openRouteInEditor = useCallback(
+    (routeId: string) => {
+      const target = nav.routes.find((r) => r.id === routeId);
+      if (!target) return;
+      setEditingRouteId(target.id);
+      setDraftName(target.name);
+      setDraftPoints(target.points.map((p) => ({ ...p })));
+      setSelectedWpIndex(null);
+      setMovingWpIndex(null);
+      setMode('edit-route');
+    },
+    [nav.routes]
+  );
+
+  // Handle edit requests coming from the "Rutas" tab via external store subscription
+  useEffect(() => {
+    return subscribeEditRouteRequests((routeId) => {
+      openRouteInEditor(routeId);
+      clearPendingEditRoute();
+    });
+  }, [openRouteInEditor]);
 
   const mapStyle = useMemo(
     () =>
@@ -117,7 +149,7 @@ export default function NavigationMapScreen() {
     }
   }, [cameraNonce, targetCenter, targetZoom]);
 
-  // Offline GNSS tracking (independent of Google Play Services fused location UI)
+  // Offline GNSS tracking
   useEffect(() => {
     let subscription: Location.LocationSubscription | null = null;
     let isMounted = true;
@@ -133,7 +165,6 @@ export default function NavigationMapScreen() {
 
       setGpsStatus('active');
 
-      // Show last known position immediately while GNSS satellites lock
       try {
         const last = await Location.getLastKnownPositionAsync({});
         if (last && isMounted) {
@@ -216,7 +247,8 @@ export default function NavigationMapScreen() {
   }, [gnss]);
 
   const activeRouteGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
-    if (!activeRoute || activeRoute.points.length === 0) {
+    // Hide base active route while editing that exact route so draft layer is clean
+    if (!activeRoute || activeRoute.points.length === 0 || mode === 'edit-route') {
       return { type: 'FeatureCollection', features: [] };
     }
     const features: GeoJSON.Feature[] = [];
@@ -237,11 +269,12 @@ export default function NavigationMapScreen() {
         properties: {
           kind: 'route-wp',
           active: idx === nav.activeWaypointIndex ? 1 : 0,
+          hasNote: p.notes?.trim() ? 1 : 0,
         },
       });
     });
     return { type: 'FeatureCollection', features };
-  }, [activeRoute, nav.activeWaypointIndex]);
+  }, [activeRoute, nav.activeWaypointIndex, mode]);
 
   const draftRouteGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
     if (draftPoints.length === 0) {
@@ -258,15 +291,20 @@ export default function NavigationMapScreen() {
         properties: { kind: 'draft-line' },
       });
     }
-    draftPoints.forEach((p) => {
+    draftPoints.forEach((p, idx) => {
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
-        properties: { kind: 'draft-wp' },
+        properties: {
+          kind: 'draft-wp',
+          state:
+            idx === movingWpIndex ? 'moving' : idx === selectedWpIndex ? 'selected' : 'normal',
+          hasNote: p.notes?.trim() ? 1 : 0,
+        },
       });
     });
     return { type: 'FeatureCollection', features };
-  }, [draftPoints]);
+  }, [draftPoints, selectedWpIndex, movingWpIndex]);
 
   const trackGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
     const pts = isRecording ? recordingPoints : viewedTrack?.points ?? [];
@@ -297,46 +335,51 @@ export default function NavigationMapScreen() {
     };
   }, [nav.markers]);
 
-  // Active route live guidance metrics
+  // Active route live guidance metrics (in km & km/h)
   const routeGuidance = useMemo(() => {
     if (!activeRoute || activeRoute.points.length === 0) return null;
     const wpIdx = Math.min(nav.activeWaypointIndex, activeRoute.points.length - 1);
     const targetWp = activeRoute.points[wpIdx];
-    const totalNm = totalDistanceNm(activeRoute.points);
+    const totalKm = totalDistanceKm(activeRoute.points);
+    const cruiseKmh = routeSpeedKmh(activeRoute);
 
     if (!gnss) {
       return {
         wpIdx,
         wpCount: activeRoute.points.length,
-        distToWpNm: null as number | null,
+        wpName: targetWp.name || `WP ${wpIdx + 1}`,
+        wpNotes: targetWp.notes?.trim() || '',
+        distToWpKm: null as number | null,
         brgToWp: null as number | null,
         xteText: '--',
-        etaText: formatEta(totalNm, activeRoute.paddleSpeedKn),
-        totalNm,
+        etaText: formatEtaKm(totalKm, cruiseKmh),
+        totalKm,
       };
     }
 
     const pos: LatLngPoint = { lat: gnss.latitude, lng: gnss.longitude };
-    const distToWpNm = distanceNm(pos, targetWp);
+    const distToWpKm = distanceKm(pos, targetWp);
     const brgToWp = bearingDeg(pos, targetWp);
 
     let xteText = '--';
     if (wpIdx > 0) {
       const prevWp = activeRoute.points[wpIdx - 1];
-      xteText = formatXte(crossTrackErrorNm(pos, prevWp, targetWp));
+      xteText = formatXteKm(crossTrackErrorKm(pos, prevWp, targetWp));
     }
 
-    const liveKnots = gnss.speedMps != null && gnss.speedMps > 0.5 ? gnss.speedMps * 1.943844 : null;
-    const speedForEta = liveKnots ?? activeRoute.paddleSpeedKn;
+    const liveKmh = gnss.speedMps != null && gnss.speedMps > 0.5 ? gnss.speedMps * 3.6 : null;
+    const speedForEta = liveKmh ?? cruiseKmh;
 
     return {
       wpIdx,
       wpCount: activeRoute.points.length,
-      distToWpNm,
+      wpName: targetWp.name || `WP ${wpIdx + 1}`,
+      wpNotes: targetWp.notes?.trim() || '',
+      distToWpKm,
       brgToWp,
       xteText,
-      etaText: formatEta(distToWpNm, speedForEta),
-      totalNm,
+      etaText: formatEtaKm(distToWpKm, speedForEta),
+      totalKm,
     };
   }, [activeRoute, nav.activeWaypointIndex, gnss]);
 
@@ -346,11 +389,60 @@ export default function NavigationMapScreen() {
     return getLocalSunsetLabel(lat, lng);
   }, [gnss, targetCenter]);
 
-  const handleMapPress = (event: { nativeEvent: PressEvent }) => {
+  /** Finds the nearest draft waypoint within `thresholdPx` screen pixels of a map touch. */
+  const findNearestDraftWp = useCallback(
+    async (touchPixel: [number, number], thresholdPx = 42): Promise<number | null> => {
+      if (!mapRef.current || draftPoints.length === 0) return null;
+      let bestIdx: number | null = null;
+      let bestDist = thresholdPx;
+
+      for (let i = 0; i < draftPoints.length; i++) {
+        try {
+          const px = await mapRef.current.project([draftPoints[i].lng, draftPoints[i].lat]);
+          const dx = px[0] - touchPixel[0];
+          const dy = px[1] - touchPixel[1];
+          const d = Math.hypot(dx, dy);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        } catch {
+          // Ignore projection failure
+        }
+      }
+      return bestIdx;
+    },
+    [draftPoints]
+  );
+
+  const handleMapPress = async (event: { nativeEvent: PressEvent }) => {
     const [lng, lat] = event.nativeEvent.lngLat;
+    const pixel = event.nativeEvent.point;
 
     if (mode === 'edit-route') {
-      setDraftPoints((prev) => [...prev, { lat, lng, name: `WP ${prev.length + 1}` }]);
+      // 1. If a waypoint is currently grabbed for moving, drop it right here!
+      if (movingWpIndex !== null && movingWpIndex < draftPoints.length) {
+        setDraftPoints((prev) =>
+          prev.map((pt, idx) => (idx === movingWpIndex ? { ...pt, lat, lng } : pt))
+        );
+        setSelectedWpIndex(movingWpIndex);
+        setMovingWpIndex(null);
+        return;
+      }
+
+      // 2. If user tapped an existing waypoint, select it to edit name/comment/move/delete
+      const hitIdx = await findNearestDraftWp(pixel, 36);
+      if (hitIdx !== null) {
+        setSelectedWpIndex(hitIdx);
+        return;
+      }
+
+      // 3. Otherwise add a new waypoint at the end (without moving camera)
+      setDraftPoints((prev) => {
+        const next = [...prev, { lat, lng, name: `WP ${prev.length + 1}` }];
+        setSelectedWpIndex(next.length - 1);
+        return next;
+      });
       return;
     }
 
@@ -368,20 +460,83 @@ export default function NavigationMapScreen() {
     }
   };
 
+  /** Long-pressing a waypoint grabs it so the next tap (or long-press) moves it cleanly. */
+  const handleMapLongPress = async (event: { nativeEvent: PressEvent }) => {
+    if (mode !== 'edit-route') return;
+
+    const [lng, lat] = event.nativeEvent.lngLat;
+    const pixel = event.nativeEvent.point;
+
+    // If a waypoint is already grabbed, long-pressing drops it at the new spot
+    if (movingWpIndex !== null && movingWpIndex < draftPoints.length) {
+      setDraftPoints((prev) =>
+        prev.map((pt, idx) => (idx === movingWpIndex ? { ...pt, lat, lng } : pt))
+      );
+      setSelectedWpIndex(movingWpIndex);
+      setMovingWpIndex(null);
+      return;
+    }
+
+    const hitIdx = await findNearestDraftWp(pixel, 52);
+    if (hitIdx !== null) {
+      setSelectedWpIndex(hitIdx);
+      setMovingWpIndex(hitIdx);
+    }
+  };
+
   const handleSaveDraftRoute = () => {
     if (draftPoints.length < 2) {
       Alert.alert('Faltan puntos', 'Toca al menos 2 puntos en el mapa para trazar una ruta.');
       return;
     }
-    const route = createSavedRoute(
-      draftName || `Ruta Kayak (${totalDistanceNm(draftPoints).toFixed(1)} nm)`,
-      draftPoints,
-      nav.defaultPaddleSpeedKn
-    );
+
+    const fallbackName = `Ruta Kayak (${totalDistanceKm(draftPoints).toFixed(1)} km)`;
+    if (editingRouteId) {
+      const updated = updateSavedRoute(
+        editingRouteId,
+        draftName || fallbackName,
+        draftPoints,
+        nav.defaultPaddleSpeedKmh
+      );
+      Alert.alert('Ruta actualizada', `"${updated.name}" guardada.`);
+    } else {
+      const created = createSavedRoute(
+        draftName || fallbackName,
+        draftPoints,
+        nav.defaultPaddleSpeedKmh
+      );
+      Alert.alert('Ruta guardada', `"${created.name}" activa en el mapa.`);
+    }
+
+    setEditingRouteId(null);
     setDraftPoints([]);
     setDraftName('');
+    setSelectedWpIndex(null);
+    setMovingWpIndex(null);
     setMode('browse');
-    Alert.alert('Ruta guardada', `"${route.name}" activa en el mapa.`);
+  };
+
+  const handleCancelRouteEdit = () => {
+    setEditingRouteId(null);
+    setDraftPoints([]);
+    setDraftName('');
+    setSelectedWpIndex(null);
+    setMovingWpIndex(null);
+    setMode('browse');
+  };
+
+  const updateSelectedWaypoint = (patch: Partial<LatLngPoint>) => {
+    if (selectedWpIndex === null) return;
+    setDraftPoints((prev) =>
+      prev.map((pt, idx) => (idx === selectedWpIndex ? { ...pt, ...patch } : pt))
+    );
+  };
+
+  const deleteSelectedWaypoint = () => {
+    if (selectedWpIndex === null) return;
+    setDraftPoints((prev) => prev.filter((_, idx) => idx !== selectedWpIndex));
+    setSelectedWpIndex(null);
+    setMovingWpIndex(null);
   };
 
   const handleToggleRecording = () => {
@@ -402,7 +557,7 @@ export default function NavigationMapScreen() {
         );
         Alert.alert(
           'Track guardado',
-          `"${saved.name}" (${saved.distanceNm.toFixed(2)} nm, ${saved.points.length} pts) guardado en Rutas y GPX.`
+          `"${saved.name}" (${formatDistanceKm(saved.distanceNm)}, ${saved.points.length} pts) guardado en Rutas.`
         );
       } else {
         Alert.alert('Track muy corto', 'Se necesitan al menos 2 lecturas GPS para guardar un track.');
@@ -424,11 +579,16 @@ export default function NavigationMapScreen() {
 
   const isNight = theme === 'night';
   const pilotRegions = CHILE_REGIONS.filter((r) => r.isPilot);
-  const draftDistNm = useMemo(() => totalDistanceNm(draftPoints), [draftPoints]);
+  const draftDistKm = useMemo(() => totalDistanceKm(draftPoints), [draftPoints]);
+  const selectedWp =
+    selectedWpIndex !== null && selectedWpIndex < draftPoints.length
+      ? draftPoints[selectedWpIndex]
+      : null;
 
   return (
     <View style={styles.container}>
       <Map
+        ref={mapRef}
         style={styles.map}
         mapStyle={mapStyle}
         compass
@@ -436,6 +596,7 @@ export default function NavigationMapScreen() {
         attribution={false}
         logo={false}
         onPress={handleMapPress}
+        onLongPress={handleMapLongPress}
       >
         <Camera
           ref={cameraRef}
@@ -474,8 +635,15 @@ export default function NavigationMapScreen() {
             type="circle"
             filter={['==', ['get', 'kind'], 'route-wp']}
             paint={{
-              'circle-radius': ['case', ['==', ['get', 'active'], 1], 8, 5],
-              'circle-color': ['case', ['==', ['get', 'active'], 1], '#FACC15', '#00B4D8'],
+              'circle-radius': ['case', ['==', ['get', 'active'], 1], 8.5, 5.5],
+              'circle-color': [
+                'case',
+                ['==', ['get', 'active'], 1],
+                '#FACC15',
+                ['==', ['get', 'hasNote'], 1],
+                '#A855F7',
+                '#00B4D8',
+              ],
               'circle-stroke-color': '#FFFFFF',
               'circle-stroke-width': 2,
             }}
@@ -499,10 +667,26 @@ export default function NavigationMapScreen() {
             type="circle"
             filter={['==', ['get', 'kind'], 'draft-wp']}
             paint={{
-              'circle-radius': 6,
-              'circle-color': '#FACC15',
-              'circle-stroke-color': '#0B2545',
-              'circle-stroke-width': 2,
+              'circle-radius': [
+                'match',
+                ['get', 'state'],
+                'moving',
+                11,
+                'selected',
+                9,
+                6.5,
+              ],
+              'circle-color': [
+                'match',
+                ['get', 'state'],
+                'moving',
+                '#F97316',
+                'selected',
+                '#38BDF8',
+                '#FACC15',
+              ],
+              'circle-stroke-color': '#FFFFFF',
+              'circle-stroke-width': 2.5,
             }}
           />
         </GeoJSONSource>
@@ -545,7 +729,7 @@ export default function NavigationMapScreen() {
         </GeoJSONSource>
       </Map>
 
-      {/* Top Bar: Active map + Theme toggle */}
+      {/* Top Bar: Active map + Theme + Water Lock + SOS */}
       <View style={styles.topBar}>
         <Pressable
           style={[styles.mapBadge, isNight && styles.nightSurface]}
@@ -579,17 +763,20 @@ export default function NavigationMapScreen() {
         </Pressable>
       </View>
 
-      {/* Action & Quick Jump Row */}
+      {/* Action Row */}
       <View style={styles.toolsRow}>
         <Pressable
           style={[styles.toolBtn, mode === 'edit-route' && styles.toolBtnActive]}
           onPress={() => {
             if (mode === 'edit-route') {
-              setMode('browse');
-              setDraftPoints([]);
+              handleCancelRouteEdit();
             } else {
-              setMode('edit-route');
+              setEditingRouteId(null);
+              setDraftName('');
               setDraftPoints([]);
+              setSelectedWpIndex(null);
+              setMovingWpIndex(null);
+              setMode('edit-route');
             }
           }}
         >
@@ -617,7 +804,7 @@ export default function NavigationMapScreen() {
         </Pressable>
       </View>
 
-      {/* Pilot quick-jump chips + Nautical Layer 1 toggle */}
+      {/* Quick-jump chips + Layer toggles */}
       {mode === 'browse' && (
         <View style={styles.quickJumpRow}>
           {pilotRegions.map((region) => (
@@ -692,41 +879,103 @@ export default function NavigationMapScreen() {
         </View>
       )}
 
-      {/* Mode Banner: Route Editor */}
+      {/* Inline Route Editor (add, move via long-press, comment/tip per waypoint) */}
       {mode === 'edit-route' && (
         <View style={styles.editorCard}>
           <Text style={styles.editorTitle}>
-            Toca el mapa para agregar waypoints ({draftPoints.length} pts · {draftDistNm.toFixed(2)}{' '}
-            nm · ETA {formatEta(draftDistNm, nav.defaultPaddleSpeedKn)})
+            {movingWpIndex !== null
+              ? `✋ Moviendo WP #${movingWpIndex + 1} — Toca la nueva posición en el mapa`
+              : `${editingRouteId ? 'Editando ruta' : 'Nueva ruta'}: ${draftPoints.length} pts · ${formatDistanceKm(draftDistKm)} · ETA ${formatEtaKm(draftDistKm, nav.defaultPaddleSpeedKmh)}`}
           </Text>
+          {movingWpIndex === null && (
+            <Text style={styles.editorHint}>
+              Toca el mapa para agregar · Toca un punto para comentar · Mantén pulsado un punto para
+              moverlo
+            </Text>
+          )}
+
           <View style={styles.editorRow}>
             <TextInput
               style={styles.editorInput}
               value={draftName}
               onChangeText={setDraftName}
-              placeholder="Nombre de ruta (opcional)"
+              placeholder="Nombre de la ruta"
               placeholderTextColor="#94A3B8"
             />
             <Pressable
               style={styles.speedPill}
               onPress={() =>
-                setDefaultPaddleSpeed(
-                  nav.defaultPaddleSpeedKn >= 4.5 ? 2.0 : nav.defaultPaddleSpeedKn + 0.5
+                setDefaultPaddleSpeedKmh(
+                  nav.defaultPaddleSpeedKmh >= 8.5 ? 3.5 : nav.defaultPaddleSpeedKmh + 0.5
                 )
               }
             >
-              <Text style={styles.speedPillText}>{nav.defaultPaddleSpeedKn.toFixed(1)} kn</Text>
+              <Text style={styles.speedPillText}>
+                {nav.defaultPaddleSpeedKmh.toFixed(1)} km/h
+              </Text>
             </Pressable>
           </View>
+
+          {/* Selected Waypoint Inspector (name + comment/tip + move + delete) */}
+          {selectedWp && selectedWpIndex !== null && (
+            <View style={styles.wpInspector}>
+              <View style={styles.wpInspectorHeader}>
+                <Text style={styles.wpInspectorTitle}>
+                  Punto #{selectedWpIndex + 1} de {draftPoints.length}
+                </Text>
+                <View style={styles.wpInspectorActions}>
+                  <Pressable
+                    style={[
+                      styles.miniBtn,
+                      movingWpIndex === selectedWpIndex && styles.miniBtnMoving,
+                    ]}
+                    onPress={() =>
+                      setMovingWpIndex((curr) =>
+                        curr === selectedWpIndex ? null : selectedWpIndex
+                      )
+                    }
+                  >
+                    <Text style={styles.miniBtnText}>
+                      {movingWpIndex === selectedWpIndex ? 'Cancel mov.' : '✋ Mover'}
+                    </Text>
+                  </Pressable>
+                  <Pressable style={[styles.miniBtn, styles.miniBtnDanger]} onPress={deleteSelectedWaypoint}>
+                    <Text style={styles.miniBtnText}>Borrar</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <TextInput
+                style={styles.editorInput}
+                value={selectedWp.name || ''}
+                onChangeText={(text) => updateSelectedWaypoint({ name: text })}
+                placeholder={`Nombre punto #${selectedWpIndex + 1}`}
+                placeholderTextColor="#94A3B8"
+              />
+              <TextInput
+                style={styles.editorInput}
+                value={selectedWp.notes || ''}
+                onChangeText={(text) => updateSelectedWaypoint({ notes: text })}
+                placeholder="Comentario / tip (ej. rompiente, resguardo, desembarco...)"
+                placeholderTextColor="#94A3B8"
+              />
+            </View>
+          )}
+
           <View style={styles.editorRow}>
             <Pressable
               style={styles.secondaryBtn}
-              onPress={() => setDraftPoints((p) => p.slice(0, -1))}
+              onPress={() => {
+                setDraftPoints((p) => p.slice(0, -1));
+                setSelectedWpIndex(null);
+                setMovingWpIndex(null);
+              }}
             >
-              <Text style={styles.toolBtnText}>Deshacer</Text>
+              <Text style={styles.toolBtnText}>Deshacer últ.</Text>
             </Pressable>
             <Pressable style={styles.saveBtn} onPress={handleSaveDraftRoute}>
-              <Text style={styles.toolBtnText}>Guardar Ruta</Text>
+              <Text style={styles.toolBtnText}>
+                {editingRouteId ? 'Guardar Cambios' : 'Guardar Ruta'}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -755,98 +1004,110 @@ export default function NavigationMapScreen() {
       )}
 
       {/* Bottom Nautical HUD */}
-      <View style={[styles.hudCard, isNight && styles.nightHudCard]}>
-        {/* Active Route Guidance Strip */}
-        {activeRoute && routeGuidance && (
-          <View style={styles.routeStrip}>
-            <View style={styles.routeHeader}>
-              <Text style={[styles.routeTitle, isNight && styles.nightText]} numberOfLines={1}>
-                Ruta: {activeRoute.name}
-              </Text>
-              <View style={styles.wpControls}>
-                <Pressable
-                  style={styles.wpBtn}
-                  onPress={() => setActiveWaypointIndex(routeGuidance.wpIdx - 1)}
-                >
-                  <Text style={styles.wpBtnText}>◀</Text>
-                </Pressable>
-                <Text style={[styles.wpLabel, isNight && styles.nightText]}>
-                  WP {routeGuidance.wpIdx + 1}/{routeGuidance.wpCount}
+      {mode !== 'edit-route' && (
+        <View style={[styles.hudCard, isNight && styles.nightHudCard]}>
+          {activeRoute && routeGuidance && (
+            <View style={styles.routeStrip}>
+              <View style={styles.routeHeader}>
+                <Text style={[styles.routeTitle, isNight && styles.nightText]} numberOfLines={1}>
+                  {activeRoute.name} · {routeGuidance.wpName}
                 </Text>
-                <Pressable
-                  style={styles.wpBtn}
-                  onPress={() => setActiveWaypointIndex(routeGuidance.wpIdx + 1)}
-                >
-                  <Text style={styles.wpBtnText}>▶</Text>
-                </Pressable>
-                <Pressable style={styles.wpStopBtn} onPress={() => setActiveRoute(null)}>
-                  <Text style={styles.wpBtnText}>✕</Text>
-                </Pressable>
+                <View style={styles.wpControls}>
+                  <Pressable
+                    style={styles.wpEditBtn}
+                    onPress={() => openRouteInEditor(activeRoute.id)}
+                  >
+                    <Text style={styles.wpBtnText}>Editar</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.wpBtn}
+                    onPress={() => setActiveWaypointIndex(routeGuidance.wpIdx - 1)}
+                  >
+                    <Text style={styles.wpBtnText}>◀</Text>
+                  </Pressable>
+                  <Text style={[styles.wpLabel, isNight && styles.nightText]}>
+                    {routeGuidance.wpIdx + 1}/{routeGuidance.wpCount}
+                  </Text>
+                  <Pressable
+                    style={styles.wpBtn}
+                    onPress={() => setActiveWaypointIndex(routeGuidance.wpIdx + 1)}
+                  >
+                    <Text style={styles.wpBtnText}>▶</Text>
+                  </Pressable>
+                  <Pressable style={styles.wpStopBtn} onPress={() => setActiveRoute(null)}>
+                    <Text style={styles.wpBtnText}>✕</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {routeGuidance.wpNotes ? (
+                <Text style={styles.wpTipText}>💡 {routeGuidance.wpNotes}</Text>
+              ) : null}
+
+              <View style={styles.routeMetricsRow}>
+                <Text style={[styles.routeMetric, isNight && styles.nightText]}>
+                  DIST:{' '}
+                  {routeGuidance.distToWpKm != null
+                    ? formatDistanceKm(routeGuidance.distToWpKm)
+                    : formatDistanceKm(routeGuidance.totalKm)}
+                </Text>
+                <Text style={[styles.routeMetric, isNight && styles.nightText]}>
+                  BRG: {formatHeading(routeGuidance.brgToWp)}
+                </Text>
+                <Text style={[styles.routeMetric, isNight && styles.nightText]}>
+                  XTE: {routeGuidance.xteText}
+                </Text>
+                <Text style={[styles.routeMetric, isNight && styles.nightText]}>
+                  ETA: {routeGuidance.etaText}
+                </Text>
               </View>
             </View>
-            <View style={styles.routeMetricsRow}>
-              <Text style={[styles.routeMetric, isNight && styles.nightText]}>
-                DIST:{' '}
-                {routeGuidance.distToWpNm != null
-                  ? `${routeGuidance.distToWpNm.toFixed(2)} nm`
-                  : `${routeGuidance.totalNm.toFixed(2)} nm`}
-              </Text>
-              <Text style={[styles.routeMetric, isNight && styles.nightText]}>
-                BRG: {formatHeading(routeGuidance.brgToWp)}
-              </Text>
-              <Text style={[styles.routeMetric, isNight && styles.nightText]}>
-                XTE: {routeGuidance.xteText}
-              </Text>
-              <Text style={[styles.routeMetric, isNight && styles.nightText]}>
-                ETA: {routeGuidance.etaText}
+          )}
+
+          <View style={styles.metricsRow}>
+            <View style={styles.metricBlock}>
+              <Text style={[styles.metricLabel, isNight && styles.nightMuted]}>VELOCIDAD</Text>
+              <Text style={[styles.metricValue, isNight && styles.nightText]}>
+                {mpsToKmh(gnss?.speedMps)} <Text style={styles.metricUnit}>km/h</Text>
               </Text>
             </View>
-          </View>
-        )}
 
-        <View style={styles.metricsRow}>
-          <View style={styles.metricBlock}>
-            <Text style={[styles.metricLabel, isNight && styles.nightMuted]}>SOG</Text>
-            <Text style={[styles.metricValue, isNight && styles.nightText]}>
-              {mpsToKnots(gnss?.speedMps)} <Text style={styles.metricUnit}>kn</Text>
+            <View style={styles.divider} />
+
+            <View style={styles.metricBlock}>
+              <Text style={[styles.metricLabel, isNight && styles.nightMuted]}>RUMBO</Text>
+              <Text style={[styles.metricValue, isNight && styles.nightText]}>
+                {formatHeading(gnss?.heading)}
+              </Text>
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.metricBlock}>
+              <Text style={[styles.metricLabel, isNight && styles.nightMuted]}>OCASO</Text>
+              <Text style={[styles.metricValue, isNight && styles.nightText]}>{sunsetLabel}</Text>
+            </View>
+          </View>
+
+          <View style={styles.coordsRow}>
+            <Text style={[styles.coordsText, isNight && styles.nightText]}>
+              {gnss
+                ? `${formatVhfCoord(gnss.latitude, true)}  ${formatVhfCoord(gnss.longitude, false)}  ${
+                    gnss.isLastKnown
+                      ? '(Últ. pos.)'
+                      : gnss.accuracy != null
+                        ? `(±${Math.round(gnss.accuracy)}m)`
+                        : ''
+                  }`
+                : gpsStatus === 'denied'
+                  ? 'Permiso GPS denegado — actívalo en Ajustes'
+                  : 'GNSS buscando satélites (sal a cielo despejado)...'}
             </Text>
           </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.metricBlock}>
-            <Text style={[styles.metricLabel, isNight && styles.nightMuted]}>COG</Text>
-            <Text style={[styles.metricValue, isNight && styles.nightText]}>
-              {formatHeading(gnss?.heading)}
-            </Text>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.metricBlock}>
-            <Text style={[styles.metricLabel, isNight && styles.nightMuted]}>OCASO</Text>
-            <Text style={[styles.metricValue, isNight && styles.nightText]}>{sunsetLabel}</Text>
-          </View>
         </View>
+      )}
 
-        <View style={styles.coordsRow}>
-          <Text style={[styles.coordsText, isNight && styles.nightText]}>
-            {gnss
-              ? `${formatVhfCoord(gnss.latitude, true)}  ${formatVhfCoord(gnss.longitude, false)}  ${
-                  gnss.isLastKnown
-                    ? '(Últ. pos.)'
-                    : gnss.accuracy != null
-                      ? `(±${Math.round(gnss.accuracy)}m)`
-                      : ''
-                }`
-              : gpsStatus === 'denied'
-                ? 'Permiso GPS denegado — actívalo en Ajustes'
-                : 'GNSS buscando satélites (sal a cielo despejado)...'}
-          </Text>
-        </View>
-      </View>
-
-      {/* Water Lock transparent shield (blocks accidental droplet touches on deck) */}
+      {/* Water Lock transparent shield */}
       {waterLocked && (
         <View style={styles.waterLockOverlay}>
           <Pressable
@@ -897,7 +1158,7 @@ const styles = StyleSheet.create({
   },
   themeButton: {
     backgroundColor: 'rgba(11, 37, 69, 0.92)',
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 9,
     borderRadius: 10,
     borderWidth: 1,
@@ -911,7 +1172,7 @@ const styles = StyleSheet.create({
   },
   sosButton: {
     backgroundColor: '#DC2626',
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 9,
     borderRadius: 10,
     borderWidth: 1,
@@ -963,6 +1224,7 @@ const styles = StyleSheet.create({
     left: 10,
     right: 10,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
   },
   chip: {
@@ -993,46 +1255,26 @@ const styles = StyleSheet.create({
   nauticalChipTextActive: {
     color: '#FFFFFF',
   },
-  waterLockOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.14)',
-    alignItems: 'center',
-    paddingTop: 18,
-    zIndex: 50,
-  },
-  waterLockPill: {
-    backgroundColor: '#FACC15',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 24,
-    borderWidth: 2,
-    borderColor: '#0F172A',
-  },
-  waterLockText: {
-    color: '#0F172A',
-    fontSize: 12,
-    fontWeight: '900',
-  },
   editorCard: {
     position: 'absolute',
-    top: 102,
+    bottom: 10,
     left: 10,
     right: 10,
     backgroundColor: 'rgba(15, 23, 42, 0.96)',
     borderRadius: 12,
     padding: 10,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#FACC15',
-    gap: 8,
+    gap: 7,
   },
   editorTitle: {
     color: '#FEF08A',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  editorHint: {
+    color: '#CBD5E1',
+    fontSize: 11,
   },
   editorRow: {
     flexDirection: 'row',
@@ -1045,19 +1287,58 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    fontSize: 13,
+    fontSize: 12,
     borderWidth: 1,
     borderColor: '#475569',
   },
   speedPill: {
     backgroundColor: '#0284C7',
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     borderRadius: 8,
     justifyContent: 'center',
   },
   speedPillText: {
     color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  wpInspector: {
+    backgroundColor: '#0B172A',
+    borderRadius: 9,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    gap: 6,
+  },
+  wpInspectorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  wpInspectorTitle: {
+    color: '#38BDF8',
     fontSize: 12,
+    fontWeight: '800',
+  },
+  wpInspectorActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  miniBtn: {
+    backgroundColor: '#0284C7',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 7,
+  },
+  miniBtnMoving: {
+    backgroundColor: '#EA580C',
+  },
+  miniBtnDanger: {
+    backgroundColor: '#B91C1C',
+  },
+  miniBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '800',
   },
   secondaryBtn: {
@@ -1117,24 +1398,35 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255,255,255,0.16)',
-    gap: 6,
+    gap: 5,
   },
   routeHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   routeTitle: {
     flex: 1,
     color: '#4CC9F0',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
+  },
+  wpTipText: {
+    color: '#FEF08A',
+    fontSize: 12,
+    fontWeight: '700',
   },
   wpControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
+  },
+  wpEditBtn: {
+    backgroundColor: '#D97706',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
   },
   wpBtn: {
     backgroundColor: '#1E3A5F',
@@ -1155,7 +1447,7 @@ const styles = StyleSheet.create({
   },
   wpLabel: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   routeMetricsRow: {
@@ -1191,12 +1483,12 @@ const styles = StyleSheet.create({
   },
   metricValue: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '800',
     marginTop: 1,
   },
   metricUnit: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
   coordsRow: {
@@ -1211,5 +1503,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+  },
+  waterLockOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.14)',
+    alignItems: 'center',
+    paddingTop: 18,
+    zIndex: 50,
+  },
+  waterLockPill: {
+    backgroundColor: '#FACC15',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#0F172A',
+  },
+  waterLockText: {
+    color: '#0F172A',
+    fontSize: 12,
+    fontWeight: '900',
   },
 });

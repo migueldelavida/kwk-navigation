@@ -1,4 +1,13 @@
+const MPS_TO_KMH = 3.6;
 const MPS_TO_KNOTS = 1.9438444924406;
+
+/** Convert meters/second from GNSS to km/h. */
+export function mpsToKmh(speedMps: number | null | undefined): string {
+  if (speedMps == null || speedMps < 0 || Number.isNaN(speedMps)) {
+    return '0.0';
+  }
+  return (speedMps * MPS_TO_KMH).toFixed(1);
+}
 
 /** Convert meters/second from GNSS to nautical knots (kn). */
 export function mpsToKnots(speedMps: number | null | undefined): string {

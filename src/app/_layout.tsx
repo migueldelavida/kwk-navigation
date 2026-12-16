@@ -35,7 +35,7 @@ function AppTabs() {
         name="index"
         options={{
           title: 'Mapa',
-          headerTitle: 'KWK Navigation · Offline',
+          headerTitle: 'KWK-Navegante · Offline',
         }}
       />
       <Tabs.Screen
@@ -63,7 +63,7 @@ function AppTabs() {
         name="manual"
         options={{
           title: 'Manual',
-          headerTitle: 'Manual de Uso · KWK',
+          headerTitle: 'Manual · KWK-Navegante',
         }}
       />
       <Tabs.Screen
