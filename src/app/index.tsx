@@ -369,6 +369,11 @@ export default function NavigationMapScreen() {
 
     const liveKmh = gnss.speedMps != null && gnss.speedMps > 0.5 ? gnss.speedMps * 3.6 : null;
     const speedForEta = liveKmh ?? cruiseKmh;
+    // If the user is planning from home (far from the route > 5 km), show the route's paddling ETA
+    const isNearRoute = distToWpKm <= 5;
+    const etaText = isNearRoute
+      ? formatEtaKm(distToWpKm, speedForEta)
+      : formatEtaKm(totalKm, cruiseKmh);
 
     return {
       wpIdx,
@@ -378,7 +383,7 @@ export default function NavigationMapScreen() {
       distToWpKm,
       brgToWp,
       xteText,
-      etaText: formatEtaKm(distToWpKm, speedForEta),
+      etaText,
       totalKm,
     };
   }, [activeRoute, nav.activeWaypointIndex, gnss]);
@@ -1046,11 +1051,13 @@ export default function NavigationMapScreen() {
 
               <View style={styles.routeMetricsRow}>
                 <Text style={[styles.routeMetric, isNight && styles.nightText]}>
-                  DIST:{' '}
-                  {routeGuidance.distToWpKm != null
-                    ? formatDistanceKm(routeGuidance.distToWpKm)
-                    : formatDistanceKm(routeGuidance.totalKm)}
+                  RUTA: {formatDistanceKm(routeGuidance.totalKm)}
                 </Text>
+                {routeGuidance.distToWpKm != null && (
+                  <Text style={[styles.routeMetric, isNight && styles.nightText]}>
+                    A WP: {formatDistanceKm(routeGuidance.distToWpKm)}
+                  </Text>
+                )}
                 <Text style={[styles.routeMetric, isNight && styles.nightText]}>
                   BRG: {formatHeading(routeGuidance.brgToWp)}
                 </Text>
