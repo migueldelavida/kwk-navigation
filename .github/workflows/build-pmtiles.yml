@@ -119,9 +119,16 @@ jobs:
           build_satellite() {
             local id="$1"
             local bounds="$2"
-            echo "==> [4/4] Offline Satellite (EOX Sentinel-2 Cloudless): ${id}-sat.pmtiles"
+            echo "==> [4/4] Offline Coastal Satellite z6-z14 (EOX Sentinel-2 Cloudless): ${id}-sat.pmtiles"
+            osmium tags-filter "/tmp/nautical/${id}.osm.pbf" \
+              w/natural=coastline \
+              -o "/tmp/sat/${id}-coast.osm.pbf" --overwrite
+            osmium export "/tmp/sat/${id}-coast.osm.pbf" \
+              -f geojsonseq \
+              -o "/tmp/sat/${id}-coast.geojsonl" --overwrite
+
             node --experimental-sqlite tools/tiles-pipeline/build-satellite-mbtiles.mjs \
-              "$id" "$bounds" "/tmp/sat/${id}-sat.mbtiles" 12
+              "$id" "$bounds" "/tmp/sat/${id}-sat.mbtiles" "/tmp/sat/${id}-coast.geojsonl" 14
             pmtiles convert \
               "/tmp/sat/${id}-sat.mbtiles" \
               "${{ github.workspace }}/tools/tiles-pipeline/out/${id}-sat.pmtiles"

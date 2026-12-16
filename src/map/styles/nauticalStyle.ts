@@ -111,18 +111,22 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
   }
 
   if (showSatelliteLayer) {
-    sources.satellite = satPmtilesUrl
-      ? {
-          type: 'raster',
-          url: satPmtilesUrl,
-          tileSize: 256,
-        }
-      : {
-          type: 'raster',
-          tiles: [ESRI_SATELLITE_TILES],
-          tileSize: 256,
-          maxzoom: 17,
-        };
+    if (satPmtilesUrl) {
+      // Offline Sentinel-2 base satellite layer (always available in Airplane Mode)
+      sources.satellite_offline = {
+        type: 'raster',
+        url: satPmtilesUrl,
+        tileSize: 256,
+      };
+    }
+    // High-resolution ESRI World Imagery overlay (z13–z17, ~0.5m/px) for crisp beaches & rocks;
+    // MapLibre automatically caches viewed HD tiles on device for offline reuse!
+    sources.satellite_hd = {
+      type: 'raster',
+      tiles: [ESRI_SATELLITE_TILES],
+      tileSize: 256,
+      maxzoom: 17,
+    };
   }
 
   const hasBathy = Boolean(bathyPmtilesUrl && showBathyLayer);
@@ -152,10 +156,22 @@ export function buildNauticalStyle(options: NauticalStyleOptions): StyleSpecific
   ];
 
   if (showSatelliteLayer) {
+    if (satPmtilesUrl) {
+      layers.push({
+        id: 'satellite-offline-imagery',
+        type: 'raster',
+        source: 'satellite_offline',
+        paint: {
+          'raster-opacity': theme === 'night' ? 0.45 : 1.0,
+          'raster-saturation': theme === 'night' ? -0.8 : 0,
+        },
+      });
+    }
     layers.push({
-      id: 'satellite-imagery',
+      id: 'satellite-hd-imagery',
       type: 'raster',
-      source: 'satellite',
+      source: 'satellite_hd',
+      minzoom: satPmtilesUrl ? 13 : 0,
       paint: {
         'raster-opacity': theme === 'night' ? 0.45 : 1.0,
         'raster-saturation': theme === 'night' ? -0.8 : 0,

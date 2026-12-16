@@ -1,6 +1,6 @@
 {
   "name": "kwk-navigation",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "main": "expo-router/entry",
   "dependencies": {
     "@maplibre/maplibre-react-native": "^11.5.2",
