@@ -9,7 +9,8 @@ interface ActiveMapState {
   cameraNonce: number;
 }
 
-const DEFAULT_REGION = CHILE_REGIONS[0]; // Rapa Nui pilot
+// Default region on startup: IV Región de Coquimbo
+const DEFAULT_REGION = CHILE_REGIONS.find((r) => r.isDefault) ?? CHILE_REGIONS[0];
 
 let state: ActiveMapState = {
   activeFile: null,
@@ -27,12 +28,17 @@ function notify() {
 export function initActiveMapFromDisk(): void {
   const installed = listInstalledPmtiles();
   if (installed.length > 0 && !state.activeFile) {
-    const first = installed[0];
-    const matched = CHILE_REGIONS.find((r) => r.fileName === first.fileName);
+    // Prefer IV Región de Coquimbo (or legacy cl-norte-chico.pmtiles) by default
+    const preferred =
+      installed.find((f) => f.fileName === 'cl-coquimbo.pmtiles') ??
+      installed.find((f) => f.fileName === 'cl-norte-chico.pmtiles') ??
+      installed[0];
+    const matched =
+      CHILE_REGIONS.find((r) => r.fileName === preferred.fileName) ?? DEFAULT_REGION;
     state = {
-      activeFile: first,
-      targetCenter: matched ? matched.center : state.targetCenter,
-      targetZoom: matched ? matched.defaultZoom : 11,
+      activeFile: preferred,
+      targetCenter: matched.center,
+      targetZoom: matched.defaultZoom,
       cameraNonce: state.cameraNonce + 1,
     };
     notify();

@@ -13,7 +13,6 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { KayakMarkerCategory } from '../db/storage';
-import { CHILE_REGIONS } from '../map/regions';
 import { buildNauticalStyle, type MapThemeMode } from '../map/styles/nauticalStyle';
 import {
   bearingDeg,
@@ -583,7 +582,6 @@ export default function NavigationMapScreen() {
   };
 
   const isNight = theme === 'night';
-  const pilotRegions = CHILE_REGIONS.filter((r) => r.isPilot);
   const draftDistKm = useMemo(() => totalDistanceKm(draftPoints), [draftPoints]);
   const selectedWp =
     selectedWpIndex !== null && selectedWpIndex < draftPoints.length
@@ -742,7 +740,7 @@ export default function NavigationMapScreen() {
         >
           <Text style={[styles.mapBadgeText, isNight && styles.nightText]} numberOfLines={1}>
             {activeFile
-              ? `Carta: ${activeFile.fileName}${activeFile.nauticalPmtilesUrl ? ' +N' : ''}${activeFile.bathyPmtilesUrl ? ' +P' : ''}`
+              ? `Carta: ${activeFile.fileName}${activeFile.nauticalPmtilesUrl ? ' +N' : ''}${activeFile.bathyPmtilesUrl ? ' +P' : ''}${activeFile.satPmtilesUrl ? ' +S' : ''}`
               : 'Sin carta .pmtiles (Toca aquí)'}
           </Text>
         </Pressable>
@@ -809,20 +807,9 @@ export default function NavigationMapScreen() {
         </Pressable>
       </View>
 
-      {/* Quick-jump chips + Layer toggles */}
+      {/* Layer toggles only (no hardcoded location shortcut buttons) */}
       {mode === 'browse' && (
         <View style={styles.quickJumpRow}>
-          {pilotRegions.map((region) => (
-            <Pressable
-              key={region.id}
-              style={[styles.chip, isNight && styles.nightSurface]}
-              onPress={() => focusMapLocation(region.center, region.defaultZoom)}
-            >
-              <Text style={[styles.chipText, isNight && styles.nightText]}>
-                {region.id === 'cl-norte-chico' ? 'IV Región' : 'Zona Central'}
-              </Text>
-            </Pressable>
-          ))}
           {activeFile?.nauticalPmtilesUrl && (
             <Pressable
               style={[

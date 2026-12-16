@@ -142,10 +142,11 @@ export async function downloadRegionPmtiles(
     idempotent: true,
   });
 
-  // Download Layer 1 Nautical & Layer 2 Bathymetry overlays if published in the release
-  const [nauticalFile, bathyFile] = await Promise.all([
+  // Download Layer 1 Nautical, Layer 2 Bathymetry & Offline Satellite overlays if published
+  const [nauticalFile, bathyFile, satFile] = await Promise.all([
     tryDownloadOptionalOverlay(dir, region.nauticalFileName, releaseConfig),
     tryDownloadOptionalOverlay(dir, region.bathyFileName, releaseConfig),
+    tryDownloadOptionalOverlay(dir, region.satFileName, releaseConfig),
   ]);
 
   return {
@@ -165,6 +166,13 @@ export async function downloadRegionPmtiles(
           bathyFileName: bathyFile.name,
           bathyPmtilesUrl: toMapLibrePmtilesUrl(bathyFile.uri),
           bathySizeBytes: bathyFile.size ?? 0,
+        }
+      : {}),
+    ...(satFile
+      ? {
+          satFileName: satFile.name,
+          satPmtilesUrl: toMapLibrePmtilesUrl(satFile.uri),
+          satSizeBytes: satFile.size ?? 0,
         }
       : {}),
   };

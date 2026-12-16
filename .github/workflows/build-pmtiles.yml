@@ -8,20 +8,19 @@ on:
         required: true
         default: 'maps-v0.1.0'
       region:
-        description: 'Región a generar (Base + Capa 1 Náutica + Capa 2 Profundidades)'
+        description: 'Región a generar (Base + Capa 1 Náutica + Capa 2 Profundidades + Satélite Offline)'
         required: true
-        default: 'default-pilots'
+        default: 'default-regions'
         type: choice
         options:
-          - default-pilots
-          - cl-norte-chico
+          - default-regions
+          - cl-coquimbo
+          - cl-atacama
           - cl-centro
           - cl-norte-grande
           - cl-sur
           - cl-patagonia-norte
           - cl-magallanes
-          - cl-rapa-nui
-          - cl-juan-fernandez
 
 permissions:
   contents: write
@@ -38,7 +37,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install Osmium, GDAL & Tippecanoe (Layers 1 & 2)
+      - name: Install Osmium, GDAL, Tippecanoe & PMTiles CLI
         run: |
           sudo apt-get update
           sudo apt-get install -y osmium-tool gdal-bin build-essential libsqlite3-dev zlib1g-dev
@@ -48,11 +47,17 @@ jobs:
           tippecanoe --version
           gdal_contour --version
 
+          # Install go-pmtiles CLI for MBTiles -> PMTiles conversion (Satellite layer)
+          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v1.22.4/go-pmtiles_1.22.4_Linux_x86_64.tar.gz" -o /tmp/pmtiles.tar.gz
+          tar -xzf /tmp/pmtiles.tar.gz -C /tmp pmtiles
+          sudo mv /tmp/pmtiles /usr/local/bin/pmtiles
+          pmtiles version
+
       - name: Prepare directories
         run: |
-          mkdir -p tools/tiles-pipeline/data tools/tiles-pipeline/out /tmp/nautical /tmp/bathy
+          mkdir -p tools/tiles-pipeline/data tools/tiles-pipeline/out /tmp/nautical /tmp/bathy /tmp/sat
 
-      - name: Generate Base + Layer 1 Nautical + Layer 2 Bathymetry PMTiles
+      - name: Generate Base + Nautical + Bathymetry + Satellite PMTiles
         run: |
           ETOPO_BASE="https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif"
 
@@ -71,7 +76,7 @@ jobs:
             shift 2
             local tiles=("$@")
 
-            echo "==> [3/3] Layer 2 Bathymetry (NOAA ETOPO 2022 15s): ${id}-bathy.pmtiles"
+            echo "==> [3/4] Layer 2 Bathymetry (NOAA ETOPO 2022 15s): ${id}-bathy.pmtiles"
             local tif_inputs=()
             for t in "${tiles[@]}"; do
               download_etopo_tile "$t"
@@ -86,12 +91,10 @@ jobs:
 
             rm -f "/tmp/bathy/${id}-bands.geojson" "/tmp/bathy/${id}-lines.geojson"
 
-            # Depth shading polygons (0-10m, 10-20m, 20-50m, 50-100m, 100-200m, 200-500m, 500-1000m, 1000-2000m, >2000m)
             gdal_contour -p -amin elev_min -amax elev_max \
               -fl -8000 -2000 -1000 -500 -200 -100 -50 -20 -10 0 \
               -f GeoJSON "/tmp/bathy/${id}-clip.tif" "/tmp/bathy/${id}-bands.geojson"
 
-            # Isobath contour lines
             gdal_contour -a elev \
               -fl -2000 -1000 -500 -200 -100 -50 -20 -10 \
               -f GeoJSON "/tmp/bathy/${id}-clip.tif" "/tmp/bathy/${id}-lines.geojson"
@@ -113,13 +116,25 @@ jobs:
               -L "isobaths:/tmp/bathy/${id}-lines.geojsonl"
           }
 
+          build_satellite() {
+            local id="$1"
+            local bounds="$2"
+            echo "==> [4/4] Offline Satellite (EOX Sentinel-2 Cloudless): ${id}-sat.pmtiles"
+            node --experimental-sqlite tools/tiles-pipeline/build-satellite-mbtiles.mjs \
+              "$id" "$bounds" "/tmp/sat/${id}-sat.mbtiles" 12
+            pmtiles convert \
+              "/tmp/sat/${id}-sat.mbtiles" \
+              "${{ github.workspace }}/tools/tiles-pipeline/out/${id}-sat.pmtiles"
+          }
+
           run_region() {
             local id="$1"
             local bounds="$2"
-            shift 2
+            local with_sat="$3"
+            shift 3
             local etopo_tiles=("$@")
 
-            echo "==> [1/3] Base map (Planetiler): ${id}.pmtiles"
+            echo "==> [1/4] Base map (Planetiler): ${id}.pmtiles"
             docker run --rm \
               -v "${{ github.workspace }}/tools/tiles-pipeline/data:/data" \
               -v "${{ github.workspace }}/tools/tiles-pipeline/out:/out" \
@@ -131,7 +146,7 @@ jobs:
               --force \
               --output="/out/${id}.pmtiles"
 
-            echo "==> [2/3] Layer 1 Nautical & Coastal (OSM + OpenSeaMap): ${id}-nautical.pmtiles"
+            echo "==> [2/4] Layer 1 Nautical & Coastal (OSM + OpenSeaMap): ${id}-nautical.pmtiles"
             local pbf="${{ github.workspace }}/tools/tiles-pipeline/data/sources/chile.osm.pbf"
             if [ ! -f "$pbf" ]; then
               pbf=$(find "${{ github.workspace }}/tools/tiles-pipeline/data" -name "*.osm.pbf" | head -n 1)
@@ -167,32 +182,33 @@ jobs:
               "/tmp/nautical/${id}-classified.geojsonl"
 
             build_bathy "$id" "$bounds" "${etopo_tiles[@]}"
+
+            if [ "$with_sat" = "yes" ]; then
+              build_satellite "$id" "$bounds"
+            fi
           }
 
           REGION="${{ inputs.region }}"
-          if [ "$REGION" = "default-pilots" ] || [ "$REGION" = "cl-norte-chico" ]; then
-            run_region "cl-norte-chico" "-72.0,-32.2,-70.4,-25.8" "S15W075" "S30W075"
+          if [ "$REGION" = "default-regions" ] || [ "$REGION" = "cl-coquimbo" ]; then
+            run_region "cl-coquimbo" "-72.0,-32.2,-70.8,-29.0" "yes" "S15W075" "S30W075"
           fi
-          if [ "$REGION" = "default-pilots" ] || [ "$REGION" = "cl-centro" ]; then
-            run_region "cl-centro" "-72.9,-36.0,-71.0,-32.0" "S30W075"
+          if [ "$REGION" = "default-regions" ] || [ "$REGION" = "cl-atacama" ]; then
+            run_region "cl-atacama" "-71.8,-29.2,-70.3,-25.8" "yes" "S15W075"
+          fi
+          if [ "$REGION" = "default-regions" ] || [ "$REGION" = "cl-centro" ]; then
+            run_region "cl-centro" "-72.9,-36.0,-71.0,-32.0" "yes" "S30W075"
           fi
           if [ "$REGION" = "cl-norte-grande" ]; then
-            run_region "cl-norte-grande" "-71.2,-26.0,-69.5,-18.3" "S15W075"
+            run_region "cl-norte-grande" "-71.2,-26.0,-69.5,-18.3" "no" "S15W075"
           fi
           if [ "$REGION" = "cl-sur" ]; then
-            run_region "cl-sur" "-74.0,-40.3,-72.2,-35.9" "S30W075"
+            run_region "cl-sur" "-74.0,-40.3,-72.2,-35.9" "no" "S30W075"
           fi
           if [ "$REGION" = "cl-patagonia-norte" ]; then
-            run_region "cl-patagonia-norte" "-75.8,-48.5,-72.0,-40.2" "S30W075" "S30W090" "S45W075" "S45W090"
+            run_region "cl-patagonia-norte" "-75.8,-48.5,-72.0,-40.2" "no" "S30W075" "S30W090" "S45W075" "S45W090"
           fi
           if [ "$REGION" = "cl-magallanes" ]; then
-            run_region "cl-magallanes" "-75.8,-56.0,-66.4,-48.4" "S45W075" "S45W090"
-          fi
-          if [ "$REGION" = "cl-rapa-nui" ]; then
-            run_region "cl-rapa-nui" "-109.52,-27.25,-109.18,-27.01" "S15W120"
-          fi
-          if [ "$REGION" = "cl-juan-fernandez" ]; then
-            run_region "cl-juan-fernandez" "-80.86,-33.86,-78.75,-33.58" "S30W090"
+            run_region "cl-magallanes" "-75.8,-56.0,-66.4,-48.4" "no" "S45W075" "S45W090"
           fi
 
           ls -lh tools/tiles-pipeline/out/
@@ -203,8 +219,9 @@ jobs:
           tag_name: ${{ inputs.release_tag }}
           name: "Cartas Offline Chile (${{ inputs.release_tag }})"
           body: |
-            Paquetes vectoriales `.pmtiles` para uso 100% offline en **KWK Navigation**:
-            - **Mapa base** (OpenStreetMap / OpenMapTiles)
-            - **Capa 1 Náutica y Costera** (`*-nautical.pmtiles` — OSM/OpenSeaMap: faros, boyas, roqueríos, playas, puntas, caletas, acantilados, rampas)
-            - **Capa 2 Profundidades / Batimetría** (`*-bathy.pmtiles` — NOAA ETOPO 2022 15s: sombreado de profundidad e isóbatas 10m–2000m)
+            Paquetes `.pmtiles` para uso 100% offline en **KWK-Navegante**:
+            - **Mapa base** (`*.pmtiles` — OpenStreetMap)
+            - **Capa 1 Náutica** (`*-nautical.pmtiles` — OSM/OpenSeaMap: faros, boyas, roqueríos, playas, puntas, caletas, acantilados, rampas)
+            - **Capa 2 Profundidades** (`*-bathy.pmtiles` — NOAA ETOPO 2022 15s: sombreado + isóbatas 10m–2000m)
+            - **Capa Satelital Offline** (`*-sat.pmtiles` — EOX Sentinel-2 Cloudless CC-BY-SA)
           files: tools/tiles-pipeline/out/*.pmtiles

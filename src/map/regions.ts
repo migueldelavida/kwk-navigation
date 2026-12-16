@@ -7,13 +7,15 @@ export interface MapRegion {
   nauticalFileName: string;
   /** Companion Layer 2 bathymetry/isobaths overlay .pmtiles filename */
   bathyFileName: string;
+  /** Companion offline Satellite raster .pmtiles filename */
+  satFileName: string;
   /** [west, south, east, north] in WGS84 degrees */
   bbox: [number, number, number, number];
   /** [lng, lat] default camera center */
   center: [number, number];
   defaultZoom: number;
   estimatedSizeMb: number;
-  isPilot?: boolean;
+  isDefault?: boolean;
 }
 
 /**
@@ -35,30 +37,44 @@ export function buildGitHubReleaseUrl(
 
 export const CHILE_REGIONS: MapRegion[] = [
   {
-    id: 'cl-norte-chico',
-    name: 'IV Región / Norte Chico (Atacama – Coquimbo)',
-    subtitle: 'Caldera, Punta de Choros, Isla Damas, Coquimbo, Tongoy · Náutica + Profundidades',
-    fileName: 'cl-norte-chico.pmtiles',
-    nauticalFileName: 'cl-norte-chico-nautical.pmtiles',
-    bathyFileName: 'cl-norte-chico-bathy.pmtiles',
-    bbox: [-72.0, -32.2, -70.4, -25.8],
+    id: 'cl-coquimbo',
+    name: 'IV Región de Coquimbo (Por defecto)',
+    subtitle: 'Punta de Choros, Isla Damas, Coquimbo, Tongoy, Los Vilos · Náutica + Prof + Sat',
+    fileName: 'cl-coquimbo.pmtiles',
+    nauticalFileName: 'cl-coquimbo-nautical.pmtiles',
+    bathyFileName: 'cl-coquimbo-bathy.pmtiles',
+    satFileName: 'cl-coquimbo-sat.pmtiles',
+    bbox: [-72.0, -32.2, -70.8, -29.0],
     center: [-71.34, -29.95],
     defaultZoom: 9,
-    estimatedSizeMb: 46,
-    isPilot: true,
+    estimatedSizeMb: 45,
+    isDefault: true,
+  },
+  {
+    id: 'cl-atacama',
+    name: 'III Región de Atacama',
+    subtitle: 'Pan de Azúcar, Chañaral, Caldera, Bahía Inglesa, Huasco · Náutica + Prof + Sat',
+    fileName: 'cl-atacama.pmtiles',
+    nauticalFileName: 'cl-atacama-nautical.pmtiles',
+    bathyFileName: 'cl-atacama-bathy.pmtiles',
+    satFileName: 'cl-atacama-sat.pmtiles',
+    bbox: [-71.8, -29.2, -70.3, -25.8],
+    center: [-70.83, -27.07],
+    defaultZoom: 9,
+    estimatedSizeMb: 42,
   },
   {
     id: 'cl-centro',
     name: 'Zona Central (Valparaíso – Maule)',
-    subtitle: 'Papudo, Valparaíso, Quintay, Algarrobo, Pichilemu · Náutica + Profundidades',
+    subtitle: 'Papudo, Valparaíso, Quintay, Algarrobo, Pichilemu · Náutica + Prof + Sat',
     fileName: 'cl-centro.pmtiles',
     nauticalFileName: 'cl-centro-nautical.pmtiles',
     bathyFileName: 'cl-centro-bathy.pmtiles',
+    satFileName: 'cl-centro-sat.pmtiles',
     bbox: [-72.9, -36.0, -71.0, -32.0],
     center: [-71.6273, -33.0458],
     defaultZoom: 10,
-    estimatedSizeMb: 62,
-    isPilot: true,
+    estimatedSizeMb: 78,
   },
   {
     id: 'cl-norte-grande',
@@ -67,6 +83,7 @@ export const CHILE_REGIONS: MapRegion[] = [
     fileName: 'cl-norte-grande.pmtiles',
     nauticalFileName: 'cl-norte-grande-nautical.pmtiles',
     bathyFileName: 'cl-norte-grande-bathy.pmtiles',
+    satFileName: 'cl-norte-grande-sat.pmtiles',
     bbox: [-71.2, -26.0, -69.5, -18.3],
     center: [-70.4, -23.65],
     defaultZoom: 8,
@@ -79,6 +96,7 @@ export const CHILE_REGIONS: MapRegion[] = [
     fileName: 'cl-sur.pmtiles',
     nauticalFileName: 'cl-sur-nautical.pmtiles',
     bathyFileName: 'cl-sur-bathy.pmtiles',
+    satFileName: 'cl-sur-sat.pmtiles',
     bbox: [-74.0, -40.3, -72.2, -35.9],
     center: [-73.43, -39.88],
     defaultZoom: 8,
@@ -91,6 +109,7 @@ export const CHILE_REGIONS: MapRegion[] = [
     fileName: 'cl-patagonia-norte.pmtiles',
     nauticalFileName: 'cl-patagonia-norte-nautical.pmtiles',
     bathyFileName: 'cl-patagonia-norte-bathy.pmtiles',
+    satFileName: 'cl-patagonia-norte-sat.pmtiles',
     bbox: [-75.8, -48.5, -72.0, -40.2],
     center: [-73.76, -42.48],
     defaultZoom: 7,
@@ -103,33 +122,10 @@ export const CHILE_REGIONS: MapRegion[] = [
     fileName: 'cl-magallanes.pmtiles',
     nauticalFileName: 'cl-magallanes-nautical.pmtiles',
     bathyFileName: 'cl-magallanes-bathy.pmtiles',
+    satFileName: 'cl-magallanes-sat.pmtiles',
     bbox: [-75.8, -56.0, -66.4, -48.4],
     center: [-70.917, -53.1638],
     defaultZoom: 7,
     estimatedSizeMb: 90,
-  },
-  {
-    id: 'cl-rapa-nui',
-    name: 'Isla de Pascua (Rapa Nui)',
-    subtitle: 'Territorio insular (opcional)',
-    fileName: 'cl-rapa-nui.pmtiles',
-    nauticalFileName: 'cl-rapa-nui-nautical.pmtiles',
-    bathyFileName: 'cl-rapa-nui-bathy.pmtiles',
-    bbox: [-109.52, -27.25, -109.18, -27.01],
-    center: [-109.3497, -27.1127],
-    defaultZoom: 11,
-    estimatedSizeMb: 10,
-  },
-  {
-    id: 'cl-juan-fernandez',
-    name: 'Archipiélago de Juan Fernández',
-    subtitle: 'Robinson Crusoe, Santa Clara y Alejandro Selkirk (opcional)',
-    fileName: 'cl-juan-fernandez.pmtiles',
-    nauticalFileName: 'cl-juan-fernandez-nautical.pmtiles',
-    bathyFileName: 'cl-juan-fernandez-bathy.pmtiles',
-    bbox: [-80.86, -33.86, -78.75, -33.58],
-    center: [-78.8333, -33.6414],
-    defaultZoom: 11,
-    estimatedSizeMb: 14,
   },
 ];

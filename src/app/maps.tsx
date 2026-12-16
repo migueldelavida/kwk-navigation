@@ -154,6 +154,9 @@ export default function OfflineMapsScreen() {
                     {file.bathySizeBytes
                       ? ` + Prof (${formatBytes(file.bathySizeBytes)})`
                       : ''}
+                    {file.satSizeBytes
+                      ? ` + Sat (${formatBytes(file.satSizeBytes)})`
+                      : ''}
                     {isActive ? ' · ACTIVA' : ''}
                   </Text>
                 </View>
@@ -221,7 +224,7 @@ export default function OfflineMapsScreen() {
             <View key={region.id} style={styles.regionRow}>
               <View style={styles.rowInfo}>
                 <Text style={styles.regionName}>
-                  {region.name} {region.isPilot ? '★' : ''}
+                  {region.name} {region.isDefault ? '★' : ''}
                 </Text>
                 <Text style={styles.regionSubtitle}>{region.subtitle}</Text>
                 <Text style={styles.fileMeta}>
